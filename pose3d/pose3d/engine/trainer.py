@@ -17,6 +17,7 @@ from pose3d.datasets.modelnet_points import CLASSES as MODELNET10_CLASSES
 from pose3d.datasets.symsol import SHAPE_SETS
 from pose3d.engine.likelihood import LOG_UNIFORM, symsol_log_likelihood
 from pose3d.engine.metrics import acc_at, calculate_evaluation_metrics, macro_metrics
+from pose3d.engine.sym_eval import final_sym_evaluation, out_dir, run_name
 from pose3d.engine.tracking import log_offline_sync
 
 
@@ -287,6 +288,16 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
         if is_main():
             print(f"SEGMENT_DONE: epochs {start + 1}..{end} of {n_epochs}; continue with --resume_from", flush=True)
         return None
+    if cfg.data.pascal_sym and cfg.run.dataset == "pascal":
+        # The symmetrised PASCAL3D+ study scores the whole held-out set, upright and rolled: far longer than an epoch
+        # for the flows. The weights are saved first, so a session that dies here loses the evaluation only
+        # (--sym_eval_only repeats it).
+        if is_main():
+            target = out_dir(cfg) / f"{run_name(cfg)}.pre_eval.pth"
+            torch.save({"model": eval_model.state_dict(), "config": cfg.to_dict()}, target)
+            print(f"SYM_CHECKPOINT {target}", flush=True)
+        final_sym_evaluation(eval_model, cfg, run)
+        return eval_model
     final_evaluation(eval_model, val_loader, run, cfg, raw_model=model if ema is not None else None)
     log_viz(eval_model, val_loader, run, cfg, final=True, commit=True)
     if cfg.run.dataset == "symsol" and hasattr(eval_model, "grid_logits") and is_main():

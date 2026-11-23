@@ -140,6 +140,19 @@ def main(argv=None):
         faulthandler.dump_traceback_later(1200, repeat=False)
         print(f"[rank {cfg.rank}] model built, loaders ready", flush=True)
 
+    if cfg.run.sym_eval_only:
+        # Only the final evaluation of a --pascal_sym run, from the weights it saved before its own.
+        from pose3d.engine.sym_eval import final_sym_evaluation
+        if not cfg.data.pascal_sym or not cfg.run.path_to_checkpoint:
+            raise ValueError("--sym_eval_only needs --pascal_sym and --path_to_checkpoint")
+        state = torch.load(cfg.run.path_to_checkpoint, map_location=cfg.device, weights_only=False)
+        model.load_state_dict(state["model"])
+        print(f"SYM_EVAL_ONLY: weights from {cfg.run.path_to_checkpoint}", flush=True)
+        final_sym_evaluation(model, cfg, run)
+        wandb_finish_run(run)
+        distributed.cleanup()
+        return
+
     path = cfg.run.path_to_checkpoint
     if path is not None:
         try:

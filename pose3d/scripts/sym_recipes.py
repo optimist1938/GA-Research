@@ -17,6 +17,7 @@ TRAIN = [
     "--batch_size", "64", "--n_epochs", "40", "--optimizer", "adamw", "--lr", "1e-4", "--lr_scaling", "sqrt",
     "--lr_schedule", "cosine", "--warmup_epochs", "0", "--eval_every", "5", "--i2s_eval_rec_level", "5",
     "--ddp", "--sync_bn",
+    "--no-save_checkpoint",      # the run keeps <run_name>.pre_eval.pth (weights only), written before the final evaluation
 ]
 
 ARM = {"roll": ["--pascal_roll", "uniform"], "upright": ["--pascal_roll", "none"]}

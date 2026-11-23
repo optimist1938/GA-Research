@@ -151,6 +151,49 @@ def calculate_evaluation_metrics(model, loader, cfg, n_samples: int = 1, return_
     return _evaluation_errors(model, loader, cfg, n_samples, return_classes)
 
 
+@torch.no_grad()
+def evaluate_fields(model, loader, cfg, n_samples: int, fields: tuple = (), progress: str = None) -> dict:
+    """{"err": rotation error in degrees, <field>: that entry of every batch} for all samples of `loader`.
+
+    Like calculate_evaluation_metrics (same prediction path, same fixed evaluation noise), but any per-sample batch
+    entries come back with the errors. Every array goes through the same join of the DDP ranks, so they stay paired;
+    every rank must call it. `progress`: a label for a line every 20 batches on rank 0 (long evaluations)."""
+    if getattr(cfg.features, "fixed_val_noise", False):
+        devices = [cfg.device] if cfg.device.type == "cuda" else []
+        with torch.random.fork_rng(devices=devices):
+            torch.manual_seed(1234 + cfg.rank)
+            return _evaluation_fields(model, loader, cfg, n_samples, fields, progress)
+    return _evaluation_fields(model, loader, cfg, n_samples, fields, progress)
+
+
+def _evaluation_fields(model, loader, cfg, n_samples, fields, progress):
+    import time
+
+    device = cfg.device
+    out = {name: [] for name in ("err", *fields)}
+    model.eval()
+    model.to(device)
+    t0 = time.time()
+    for i, batch in enumerate(loader):
+        missing = [name for name in fields if name not in batch]
+        if missing:
+            raise KeyError(f"the evaluation batches have no {missing}: they hold {sorted(batch)}")
+        img = batch["img"].to(device)
+        clas = batch["cls"].to(device) if "cls" in batch else None
+        kwargs = _sampling_kwargs(model.predict, n_samples)
+        if clas is not None and _supports_class_argument(model.predict):
+            pred = model.predict(img, clas, **kwargs)
+        else:
+            pred = model.predict(img, **kwargs)
+        out["err"].append(rotation_error_with_projection(pred, batch["rot"].to(device)))
+        for name in fields:
+            out[name].append(batch[name].reshape(len(img), -1)[:, 0].cpu().numpy())
+        if progress and is_main() and (i + 1) % 20 == 0:
+            print(f"{progress} batch {i + 1}/{len(loader)} {time.time() - t0:.0f}s", flush=True)
+    # gather_errors joins the ranks in the same order for every array.
+    return {name: gather_errors(np.hstack(parts)) for name, parts in out.items()}
+
+
 def _evaluation_errors(model, loader, cfg, n_samples, return_classes):
     device = cfg.device
     err, classes = [], []

@@ -89,6 +89,9 @@ class RunConfig:
     platform: Literal["kaggle", "colab"] = "kaggle"
     run_name: Optional[str] = None
     path_to_checkpoint: Optional[str] = None   # evaluate this checkpoint before training
+    # --pascal_sym only: load --path_to_checkpoint (the <run_name>.pre_eval.pth a run writes before its final
+    # evaluation), run that final evaluation (engine/sym_eval.py) and exit without training.
+    sym_eval_only: bool = False
     # Continue an interrupted run from its per-epoch checkpoint (<run_name>.latest.pth: model, optimizer, scheduler,
     # EMA and the next epoch): training resumes at that epoch with the same schedule.
     resume_from: Optional[str] = None
