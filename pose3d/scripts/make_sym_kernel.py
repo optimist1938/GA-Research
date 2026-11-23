@@ -86,7 +86,7 @@ from packaging.tags import sys_tags
 from packaging.utils import parse_wheel_filename
 supported = set(sys_tags())   # the datasets may hold one build per Python version; pip rejects the whole command on one bad wheel
 wheels = [w for d in deps for w in sorted(glob.glob(os.path.join(d, '*.whl')))] + sorted(glob.glob('/kaggle/working/wheels/*.whl'))
-by_project = {}   # one wheel per project: two of the datasets ship gatr and einops, and pip refuses a double requirement
+by_project = {{}}   # one wheel per project: two of the datasets ship gatr and einops, and pip refuses a double requirement
 for w in wheels:
     name, _, _, tags = parse_wheel_filename(os.path.basename(w))
     if tags & supported:
