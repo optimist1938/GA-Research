@@ -1,0 +1,84 @@
+"""The four recipes of the symmetrised PASCAL3D+ 10 % study (scripts/sym_recipes.py) and the kernel generator."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from sym_recipes import ARMS, MODELS, flags, run_name  # noqa: E402
+
+from pose3d.config import parse_args  # noqa: E402
+
+
+@pytest.mark.parametrize("model", MODELS)
+@pytest.mark.parametrize("arm", ARMS)
+def test_recipe_parses(model, arm):
+    cfg = parse_args(["--path_to_datasets=/tmp", *flags(model, arm)])
+    assert cfg.model.encoder == "resnet50" and cfg.train.n_epochs == 40 and cfg.train.batch_size == 64
+    assert cfg.data.pascal_sym and cfg.data.pascal_roll == ("uniform" if arm == "roll" else "none")
+    assert cfg.data.pascal_train_fraction == 0.1 and cfg.data.pascal_views_per_epoch == 22500
+    assert not cfg.features.ema and not cfg.features.use_synth and not cfg.features.use_warp
+    assert cfg.train.optimizer == "adamw" and cfg.train.lr == 1e-4 and cfg.train.lr_schedule == "cosine"
+    assert cfg.train.warmup_epochs == 0 and cfg.train.eval_every == 5 and cfg.i2s.i2s_eval_rec_level == 5
+    assert cfg.model.name == {"gatr_cos": "clifford_flow", "dit": "dit_flow", "i2s": "i2s_real", "wignerd": "wignerd"}[model]
+
+
+def test_run_name():
+    assert run_name("gatr_cos", "roll", 0) == "psym10_gatr_cos_roll_s0"
+    assert run_name("wignerd", "upright", 2) == "psym10_wignerd_upright_s2"
+
+
+def test_models_and_arms():
+    assert MODELS == ("gatr_cos", "dit", "i2s", "wignerd") and ARMS == ("roll", "upright")
+    with pytest.raises(KeyError):
+        flags("resnet", "roll")
+    with pytest.raises(KeyError):
+        flags("dit", "tilted")
+
+
+def test_gatr_cos_recipe_is_the_champion_field():
+    f = flags("gatr_cos", "roll")
+    for a, b in [("--vector_field", "gatr"), ("--cond_tokens", "spherecloud"), ("--pose_tokens", "frame_pin"),
+                 ("--condition_head", "none"), ("--gatr_mv_channels", "16"), ("--gatr_s_channels", "128"),
+                 ("--gatr_heads", "8"), ("--gatr_attention", "cosdir"), ("--seed", "0")]:
+        assert f[f.index(a) + 1] == b
+    assert "--no-gatr_zero_readout" in f
+
+
+def test_fast_switch():
+    for model in ("dit", "i2s", "wignerd"):
+        assert "--torch_compile" in flags(model, "roll") and "--torch_compile" not in flags(model, "roll", fast=False)
+    assert "--torch_compile" not in flags("gatr_cos", "roll")
+    slow = flags("gatr_cos", "roll", fast=False)
+    assert {"--no-gatr_dense_linear", "--no-gatr_compile", "--no-backbone_bf16"} <= set(slow)
+    assert not {"--no-gatr_dense_linear", "--no-gatr_compile", "--no-backbone_bf16"} & set(flags("gatr_cos", "roll"))
+    assert flags("dit", "roll", seed=3)[-1] == "3" or "3" in flags("dit", "roll", seed=3)
+
+
+@pytest.mark.parametrize("kind,accel", [("canary", "t4x2"), ("timing", "l4x4"), ("smoke", "t4x2"), ("train", "l4x4"),
+                                         ("eval", "t4x2")])
+def test_kernel_generator_writes_a_private_offline_kernel(tmp_path, kind, accel):
+    import make_sym_kernel
+
+    out = make_sym_kernel.main(["--kind", kind, "--model", "dit", "--arm", "roll", "--owner", "someone",
+                                "--accel", accel, "--out", str(tmp_path), "--code", "stub"])
+    meta = json.loads((tmp_path / "kernel-metadata.json").read_text())
+    assert out == tmp_path and meta["is_private"] is True and meta["enable_internet"] is False and meta["enable_gpu"]
+    assert meta["id"].startswith("someone/") and len(meta["id"].split("/")[1]) <= 50
+    assert meta["docker_image"].endswith("37c64f7dd9c54116ecd1bcc88817c5469b88387388fade02bfa8bf3fc647d461")
+    assert meta["machine_shape"] == {"t4x2": "NvidiaTeslaT4", "l4x4": "NvidiaL4"}[accel]
+    assert (meta["competition_sources"] == ["gemma-4-developer-agent"]) == (accel == "l4x4")
+    assert {"syfry5suvzovvakmuj/ga-research-offline-deps", "syfry5suvzovvakmuj/pascal3d-synth-pack",
+            "syfry5suvzovvakmuj/pascal3d"} <= set(meta["dataset_sources"])
+    nb = json.loads((tmp_path / meta["code_file"]).read_text())
+    src = "\n".join("".join(c["source"]) for c in nb["cells"])
+    compile(src, "kernel", "exec")                                   # every cell is valid Python
+    assert "torch.cuda.is_available()" in src and "WANDB_MODE" in src
+    if kind in ("smoke", "train"):
+        assert "psym10_dit_roll_s0" in src and "--pascal_sym" in src and "PACKED_MMAP" in src
+    if kind == "eval":
+        assert "--sym_eval_only" in src and meta["kernel_sources"] == ["someone/psym10-dit-roll-s0"]
+    if kind == "canary":
+        assert "real_train.idx.npy" in src and "resnet50" in src
