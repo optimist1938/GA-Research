@@ -55,6 +55,37 @@ Eight runs (4 models x 2 arms): about 2.5 h with the recipes, 4.6 h without. Bot
 over 10 h, all runs over 90 h) are far away. Not in the forecast: data loading, start-up (dependencies, packing the
 validation photographs) and the DDP overhead; the smoke kernel measures a real epoch.
 
+## What the real runs took
+
+The sixteen runs of the study (4 x L4, DDP with 4 processes, the recipes above; journal in
+[pascal_sym_runs.md](pascal_sym_runs.md)) were 3 to 5 times longer than the forecast:
+
+| model | forecast, h | real, h | train step: forecast -> real, ms | predict: forecast -> real, ms / image |
+|---|---|---|---|---|
+| GATr-cos | 0.63 | 1.82 - 1.85 | 148 -> 235 | 4.2 -> 52 - 66 |
+| DiT | 0.21 | 0.74 | 51 -> 150 | 1.0 -> 5.4 - 6.0 |
+| Image2Sphere | 0.20 | 0.86 - 1.05 | 45 -> 203 | 0.43 -> 0.6 - 1.3 |
+| Wigner-D | 0.22 | 1.02 - 1.07 | 55 -> 242 | 0.42 -> 0.7 - 1.2 |
+
+Real train step = an epoch after the first (82.5 / 52.6 / 71.5 / 85.0 s) over its 352 steps, so it includes the data
+loading and whatever an epoch costs besides its steps. Real predict = one variant of the final evaluation over its
+17,843 images, wall time with the four GPUs working together.
+
+What this does and does not say:
+
+* The forecast timed the networks alone, on one GPU, on synthetic batches. It was wrong as a forecast of a run, and by
+  far the most for the final evaluation of the two flows: 12 to 16 times for GATr-cos (35 minutes of each 1.8 h run),
+  about 6 times for DiT. The loader is not what holds GATr-cos back there: DiT is served the same images ten times
+  faster.
+* Start-up is 4 to 19 minutes (GATr-cos: about 19, most of it before the first epoch ends), against the 0.75 - 5
+  minutes of compilation measured in the timing kernel.
+* The cause was not looked for: by then the campaign was running and the budget stops (10 h per run, 90 h in all) were
+  far away. Not tested, in the order I would test them: the compiled field falling back to eager code under DDP or
+  after the switch from training to evaluation; the two Image2Sphere-trunk models paying for `find_unused_parameters`;
+  the loaders' workers of four processes competing for the CPUs.
+* No run was made with the speed options off, so the gain of the options in a real run is not measured. The table at
+  the top (synthetic batches) remains the only evidence for them.
+
 ## Not adopted
 
 Two trainer changes of the plan were never timed on their own (the kernel above ran both in every mode, `base`
@@ -63,8 +94,29 @@ in, and both would also have changed every existing recipe of the repository (th
 are not finite), so the trainer keeps the default AdamW and its scaler. The step times above therefore flatter the
 real trainer by the cost of those two, a few per cent at most.
 
-## Not measured
+## 2 x T4
 
-2 x T4: the timing kernel `avgurpetrovich/psym-timing-t4x2` was still in Kaggle's queue when the L4 one finished
-(T4 sessions waited more than 40 minutes that day). T4 has no native bf16, so the fp16 fallback
-(`--backbone_fp16_fallback`) is untested on hardware; it is off in the recipes and the runs go to 4 x L4.
+The same script in the kernel `avgurpetrovich/psym-timing-t4x2` (2 x Tesla T4, same code as the L4 kernel; it left
+Kaggle's queue only after the L4 runs had been planned, so the study did not use it). T4 has no native bf16: `fast`
+here is `compile` + the ResNet-50 under fp16 autocast (`--backbone_fp16_fallback`). Per-GPU batch 32, prediction time
+divided by the 2 GPUs.
+
+| model | mode | train step, ms | predict, ms / image | compile, s | max abs diff vs base | median angle vs base |
+|---|---|---|---|---|---|---|
+| GATr-cos | base | 1229.3 | 12.69 | 9 | | |
+| GATr-cos | compile | 971.9 | 10.28 | 304 | 1.2e-07 | 0.000° |
+| GATr-cos | fast (fp16) | 588.0 | 7.96 | 5 | 2.4e-05 | 0.000° |
+| DiT | base | 480.2 | 2.74 | 0 | | |
+| DiT | compile | 527.6 | 2.51 | 65 | 1.2e-07 | 0.000° |
+| DiT | fast (fp16) | 183.9 | 1.50 | 1 | 3.7e-06 | 0.000° |
+| Image2Sphere | base | 419.7 | 2.41 | 13 | | |
+| Image2Sphere | compile | 420.5 | 2.15 | 66 | 0 | 0.000° |
+| Image2Sphere | fast (fp16) | 150.4 | 1.11 | 84 | 0 | 0.000° |
+| Wigner-D | base | 446.4 | 3.13 | 14 | | |
+| Wigner-D | compile | 387.6 | 2.15 | 13 | 0 | 0.000° |
+| Wigner-D | fast (fp16) | 159.1 | 1.43 | 14 | 0 | 0.000° |
+
+On T4 the backbone in fp16 is worth far more than compilation: the training step is 2.1 to 2.8 times faster than
+`base`, prediction 1.6 to 2.2 times, and the predictions agree. The fallback stays off in the recipes all the same:
+what was timed is 35 steps on a randomly initialised network, and no run has been trained with it (fp16 goes through
+the GradScaler, bf16 does not), so its effect on accuracy is unknown.
