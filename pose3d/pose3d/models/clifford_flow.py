@@ -333,7 +333,8 @@ class CliffordFlow(nn.Module):
                              "and no mlp_heads / fisher_prior (the STF tensors are built from the pooled "
                              "condition multivectors and injected at the single rotor token)")
         # The speed options (dense_linear, compile) exist for the two modules of the reference recipe
-        # (GATrVectorField, GATrConditionHead); the other GATr modules of the SYMSOL stack take the sizes only.
+        # (GATrVectorField, GATrConditionHead) and for the frame_pin cloud field (GATrCloudField, the GATr-cos
+        # recipe); the other GATr modules of the SYMSOL stack take the sizes only.
         gatr_plain = {k: v for k, v in (gatr or {}).items() if k not in ("dense_linear", "compile")}
         if native_stf is not None and (vector_field != "gatr" or (cond_tokens, pose_tokens) != ("spherecloud", "frame_pin")
                                        or condition_head != "none"):
@@ -480,7 +481,7 @@ class CliffordFlow(nn.Module):
                                                    spherical_attn_equivariant=gatr_spherical_attn_equivariant,
                                                    harmonic_attn_lmax=gatr_harmonic_attn_lmax,
                                                    harmonic_attn_lmin=gatr_harmonic_attn_lmin,
-                                                   attention=gatr_attention, **gatr_plain)
+                                                   attention=gatr_attention, **(gatr or {}))
         elif vector_field == "gatr":
             from pose3d.models.gatr_denoiser import GATrVectorField
             stf_blocks = stf_feature_blocks(stf_lmax, stf_channels, stf_inject) if stf_track else None

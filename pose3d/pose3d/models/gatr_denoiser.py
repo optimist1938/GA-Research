@@ -415,7 +415,7 @@ class SphericalAttention(nn.Module):
         return mv, s + ds
 
 
-class GATrCloudField(nn.Module):
+class GATrCloudField(_Compilable):
     """Pose + time + a direction cloud -> the spatial angular velocity as a bivector (P1).
 
     Token 0 is the pose as three multivector channels with the right parity under reflections:
@@ -435,7 +435,8 @@ class GATrCloudField(nn.Module):
                  num_blocks: int = 4, num_heads: int = 4, final_norm: bool = False, cond_mv: int = 8,
                  pose_lmax: int = 0, spherical_lmax: int = 0, spherical_vectors: int = 4,
                  spherical_attn_lmax: int = 0, spherical_attn_equivariant: bool = True,
-                 harmonic_attn_lmax: int = 0, harmonic_attn_lmin: int = 2, attention: str = "dot"):
+                 harmonic_attn_lmax: int = 0, harmonic_attn_lmin: int = 2, attention: str = "dot",
+                 dense_linear: bool = False, compile: bool = False):
         super().__init__()
         GATr = _import_gatr()
         self.cond_scalars = cond_scalars
@@ -485,6 +486,10 @@ class GATrCloudField(nn.Module):
             self.out = self.net.linear_out.linear
         else:
             self.out = self.net.linear_out  # zeroed by CliffordFlow so the initial velocity is 0
+        # The speed options of GATrVectorField (module docstring): same function, same state_dict keys.
+        if dense_linear:
+            use_dense_linears(self.net)
+        self._set_compiled(compile)
 
     def forward(self, pose, t, cond, R=None):
         """pose (B, 3, 8) Cl(3,0), t (B,), cond (B, n, 8 + cond_scalars) -> (B, 3) e12, e13, e23.
