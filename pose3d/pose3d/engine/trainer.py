@@ -86,16 +86,34 @@ def build_step(model, criterion, cfg):
     return wrap_ddp(TrainStep(model, criterion, cfg), cfg)
 
 
+def should_evaluate(epoch: int, n_epochs: int, cfg) -> bool:
+    """TrainConfig.eval_every: the first epoch, the last one and every eval_every-th (epoch is 0-based)."""
+    every = max(1, int(cfg.train.eval_every))
+    return epoch == 0 or epoch + 1 == n_epochs or (epoch + 1) % every == 0
+
+
+def needs_grad_scaling(cfg) -> bool:
+    """Whether some part of the training forward runs in fp16, the only case a GradScaler is for: POSE3D_AMP=fp16,
+    or the backbone's fp16 fallback on a GPU without native bf16 (Features.backbone_fp16_fallback)."""
+    if os.environ.get("POSE3D_AMP", "") == "fp16":
+        return True
+    from pose3d.models.clifford_flow import backbone_autocast_dtype
+
+    f = cfg.features
+    fallback = f.backbone_fp16_fallback and (cfg.model.name == "clifford_flow" or f.torch_compile)
+    return bool(fallback) and backbone_autocast_dtype(cfg.device, f.backbone_bf16, True) is torch.float16
+
+
 def train_epoch(model, loader, optimizer, criterion, cfg, step=None, ema=None):
     total_loss = 0.0
     n_objects = 0
     device_type = "cuda" if cfg.device.type == "cuda" else "cpu"
 
-    # POSE3D_AMP=bf16|fp16: autocast the training forward (evaluation stays FP32). Unset: FP32 as before
-    # (the scaler alone does nothing without autocast).
+    # POSE3D_AMP=bf16|fp16: autocast the training forward (evaluation stays FP32). Unset: FP32 as before.
+    # The loss is scaled only where fp16 runs; in fp32 / bf16 a scaler changes nothing and costs a sync per step.
     amp = os.environ.get("POSE3D_AMP", "")
     amp_dtype = {"bf16": torch.bfloat16, "fp16": torch.float16}.get(amp)
-    scaler = torch.amp.GradScaler(device_type, enabled=amp_dtype is not torch.bfloat16) if device_type == "cuda" else None
+    scaler = torch.amp.GradScaler(device_type) if device_type == "cuda" and needs_grad_scaling(cfg) else None
 
     if step is None:
         step = build_step(model, criterion, cfg)
@@ -192,11 +210,13 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
         sync_buffers(model)   # rank 0's BatchNorm statistics, so every shard is scored alike
         if ema is not None:
             sync_buffers(ema)
-        val_loss = validate_epoch(eval_model, val_loader, criterion, cfg)
+        evaluate = should_evaluate(i, n_epochs, cfg)   # TrainConfig.eval_every; True for every epoch by default
+        val_loss = validate_epoch(eval_model, val_loader, criterion, cfg) if evaluate else None
         # MRE sampling is expensive; its fixed-noise RNG scope restores both RNGs,
         # so changing its logging frequency does not change optimization draws.
-        measure_mre = (not (cfg.flow.gatr_native_stf or cfg.flow.gatr_harmonic_attn_lmax) or i == 0 or i+1 == n_epochs
-                       or (i+1) % cfg.flow.gatr_native_stf_eval_every == 0)
+        measure_mre = evaluate and (
+            not (cfg.flow.gatr_native_stf or cfg.flow.gatr_harmonic_attn_lmax) or i == 0 or i+1 == n_epochs
+            or (i+1) % cfg.flow.gatr_native_stf_eval_every == 0)
         if measure_mre:
             err, cls = calculate_evaluation_metrics(eval_model, val_loader, cfg, return_classes=True)
             mre = np.median(err).__float__()
@@ -206,12 +226,13 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
 
         metrics = {
             "train_loss": train_loss,
-            "val_loss": val_loss,
             "mre_evaluated": measure_mre,
             "learning_rate": scheduler.get_last_lr()[0],
             "gradient_norm": grad_norm(model),
             "epoch_time": time.time() - t0,
         }
+        if val_loss is not None:
+            metrics["val_loss"] = val_loss
         if mre is not None:
             metrics["median_rotation_error"] = mre
             metrics["acc@15"] = acc_at(err, 15)   # the share of validation images within 15 deg (primary metric on SYMSOL)
@@ -241,10 +262,12 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
         if is_main():
             print(
                 f"Training on {cfg.device} epoch {i + 1} / {n_epochs}. \n"
-                f"Train loss {train_loss}, val loss {val_loss}\n"
+                f"Train loss {train_loss}, val loss {val_loss if evaluate else 'not evaluated (--eval_every)'}\n"
                 + (f"Median rotation error {mre}, acc@15 {metrics['acc@15']:.4f}, acc@30 {metrics['acc@30']:.4f} "
                    f"({time.time() - t0:.0f}s)" if mre is not None
-                   else f"MRE scheduled every {cfg.flow.gatr_native_stf_eval_every} epochs ({time.time()-t0:.0f}s)")
+                   else f"MRE scheduled every "
+                        f"{cfg.flow.gatr_native_stf_eval_every if evaluate else cfg.train.eval_every} epochs "
+                        f"({time.time()-t0:.0f}s)")
             )
             if macro is not None:
                 print(f"Class-mean median rotation error {macro['class_mean_median_error']}")

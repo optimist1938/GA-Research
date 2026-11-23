@@ -119,6 +119,9 @@ class RunConfig:
 class TrainConfig:
     n_epochs: int = 100
     warmup_epochs: int = 5
+    # Validation loss and rotation error after the first epoch, the last one and every eval_every-th in between
+    # (1: every epoch). The other epochs log the training loss only.
+    eval_every: int = 1
     # GLOBAL batch: under --ddp each GPU sees batch_size // world_size, so the same value is
     # the same recipe on 1, 2 or 4 GPUs. 64 is the 8.95 deg recipe (32 before it).
     batch_size: int = 64

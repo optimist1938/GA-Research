@@ -37,7 +37,8 @@ def build_optimizer(model, cfg: Config):
     if cfg.train.optimizer == "sgd":
         return torch.optim.SGD(params, lr=cfg.effective_lr, momentum=cfg.train.momentum,
                                nesterov=cfg.train.nesterov)
-    return torch.optim.AdamW(params, lr=cfg.effective_lr)
+    # fused: the whole update in one CUDA kernel per parameter group (same algorithm as the default foreach path).
+    return torch.optim.AdamW(params, lr=cfg.effective_lr, fused=getattr(cfg.device, "type", None) == "cuda")
 
 
 def build_scheduler(optimizer, cfg: Config):
