@@ -166,6 +166,11 @@ real = sorted(glob.glob(f'{PACK_DIR}/real/*'))
 t0 = time.time()
 subprocess.run('xargs -P 8 -n 2 cat > /dev/null', input='\\n'.join(real), shell=True, text=True)
 print(f'warmed {len(real)} pack files, {sum(os.path.getsize(p) for p in real) / 1e9:.1f} GB in {time.time() - t0:.0f}s', flush=True)
+# ... and the PASCAL VOC annotation files: the validation list is found by reading every one of them (one by one from
+# this lazily fetched mount that takes many minutes; read in parallel first, the run then finds them in the page cache).
+t0 = time.time()
+subprocess.run(f"find '{PASCAL}/PASCAL3D+_release1.1/Annotations' -path '*_pascal/*.mat' | xargs -P 32 -n 64 cat > /dev/null", shell=True)
+print(f'warmed the pascal annotations in {time.time() - t0:.0f}s', flush=True)
 nw = max(2, min(6, (os.cpu_count() - 2) // len(GPUS)))   # DataLoader workers per rank
 cmd = [sys.executable, '-u', '-m', 'pose3d', f'--path_to_datasets={PASCAL}', f'--synth_pack_dir={PACK_DIR}', '--platform=kaggle',
        f'--run_name={RUN_NAME}', '--num_workers', str(nw), *ARGS]
