@@ -200,3 +200,7 @@ kaggle*.json
 
 # literature sweep: cached fetch results
 literature/.cache/
+
+# pascal-sym: the real pack's index, pulled from a canary kernel (tests/test_pascal_sym_data.py)
+pose3d/data_cache/
+pose3d/runs/

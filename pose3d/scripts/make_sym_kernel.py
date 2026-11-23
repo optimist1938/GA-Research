@@ -135,6 +135,8 @@ report = dict(gpus=GPUS, capability=list(torch.cuda.get_device_capability(0)), t
               pascal_top=sorted(os.listdir(PASCAL))[:20])
 json.dump(report, open('/kaggle/working/canary.json', 'w'), indent=1)
 print('CANARY', json.dumps(report), flush=True)
+shutil.rmtree('/kaggle/working/GA-Research', ignore_errors=True)   # keep the output small: the report and the index only
+shutil.rmtree('/kaggle/working/wheels', ignore_errors=True)
 '''
 
 TIMING = '''os.chdir('/kaggle/working/GA-Research/pose3d')
@@ -146,6 +148,9 @@ with open('/kaggle/working/timing.log', 'w') as fh:
     for line in proc.stdout:
         print(line, end='', flush=True); fh.write(line); fh.flush()
     rc = proc.wait()
+os.chdir('/kaggle/working')
+shutil.rmtree('/kaggle/working/GA-Research', ignore_errors=True)
+shutil.rmtree('/kaggle/working/wheels', ignore_errors=True)
 assert rc == 0, f'time_models.py exited with code {rc}'
 '''
 
