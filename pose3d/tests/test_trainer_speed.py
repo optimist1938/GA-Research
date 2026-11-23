@@ -79,3 +79,28 @@ def test_skipped_epochs_run_no_validation(monkeypatch):
     assert calls["val"] == [0, 2, 5, 6] and calls["mre"] == [0, 2, 5, 6]
     assert ["val_loss" in m for m in logged] == [True, False, True, False, False, True, True]
     assert [m["mre_evaluated"] for m in logged] == [True, False, True, False, False, True, True]
+
+
+def test_sync_buffers_takes_non_contiguous_buffers(monkeypatch):
+    """Image2Sphere registers a transposed matrix as a buffer (net.output_wigners); torch.distributed.broadcast
+    refuses a tensor that is not contiguous."""
+    from pose3d.engine import distributed
+
+    module = torch.nn.Module()
+    module.register_buffer("plain", torch.zeros(3))
+    module.register_buffer("turned", torch.zeros(2, 3).transpose(0, 1))
+    assert not module.turned.is_contiguous()
+    sent = []
+
+    def broadcast(tensor, src):
+        if not tensor.is_contiguous():
+            raise ValueError("Tensors must be contiguous")
+        sent.append(tuple(tensor.shape))
+        tensor.fill_(7.0)                                   # what rank 0 holds
+
+    monkeypatch.setattr(distributed, "is_distributed", lambda: True)
+    monkeypatch.setattr(distributed.dist, "get_backend", lambda: "gloo")
+    monkeypatch.setattr(distributed.dist, "broadcast", broadcast)
+    distributed.sync_buffers(module)
+    assert sent == [(3,), (3, 2)]
+    assert torch.all(module.plain == 7) and torch.all(module.turned == 7) and module.turned.shape == (3, 2)

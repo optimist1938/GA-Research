@@ -154,6 +154,11 @@ def sync_buffers(model):
             moved = buf.to(gpu)
             dist.broadcast(moved, src=0)
             buf.copy_(moved.cpu())
+        elif not buf.is_contiguous():
+            # broadcast refuses a view such as Image2Sphere's transposed net.output_wigners: send a contiguous copy.
+            moved = buf.contiguous()
+            dist.broadcast(moved, src=0)
+            buf.copy_(moved)
         else:
             dist.broadcast(buf, src=0)
 
