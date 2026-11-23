@@ -2,7 +2,8 @@
 whole validation set, upright and rolled, and the per-sample arrays are kept.
 
 For each variant ("upright", "roll") rank 0 writes <out>/<run_name>.sym_eval_<variant>.npz with err (degrees), cls,
-part (0 = held-out 90 % of the pack, 1 = PASCAL3D+ val), theta (radians), oob, aperture, and prints one line per subset:
+part (0 = held-out 90 % of the pack, 1 = PASCAL3D+ val), theta (radians), oob, aperture, src (the photograph's index
+in its source; (part, src) identifies it across runs), and prints one line per subset:
 
     SYM_FINAL variant=roll subset=all median=.. class_mean=.. acc15=.. acc30=.. n=..
 
@@ -17,7 +18,7 @@ from pose3d.engine.distributed import is_main
 from pose3d.engine.metrics import acc_at, evaluate_fields, per_class_median
 
 THETA_BINS = 12                                   # 30 degrees each
-FIELDS = ("cls", "part", "theta", "oob", "aperture")
+FIELDS = ("cls", "part", "theta", "oob", "aperture", "src")
 SUBSETS = ("all", "A", "B", "inb")
 
 

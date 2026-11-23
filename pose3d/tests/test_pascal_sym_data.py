@@ -96,6 +96,7 @@ def test_val_parts_and_fixed_angles(tmp_path):
     u = PascalSymVal(**kw, roll=False)
     assert all(float(u[i]["theta"]) == 0.0 for i in range(5)) and float(v[0]["theta"]) != 0.0
     assert u[0]["oob"].dtype == torch.bool and u[0]["theta"].dtype == torch.float32 and v.roll and not u.roll
+    assert [int(v[i]["src"]) for i in range(5)] == [1, 2, 4, 0, 1]         # the photo's index in its source
     thetas = [float(v[i]["theta"]) for i in range(5)]
     assert len(set(thetas)) == 5 and all(0 <= t < 2 * np.pi for t in thetas)
     assert float(PascalSymVal(**kw, roll=True, angle_seed=1)[0]["theta"]) != thetas[0]

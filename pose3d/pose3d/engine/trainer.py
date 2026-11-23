@@ -93,28 +93,17 @@ def should_evaluate(epoch: int, n_epochs: int, cfg) -> bool:
     return epoch == 0 or epoch + 1 == n_epochs or (epoch + 1) % every == 0
 
 
-def needs_grad_scaling(cfg) -> bool:
-    """Whether some part of the training forward runs in fp16, the only case a GradScaler is for: POSE3D_AMP=fp16,
-    or the backbone's fp16 fallback on a GPU without native bf16 (Features.backbone_fp16_fallback)."""
-    if os.environ.get("POSE3D_AMP", "") == "fp16":
-        return True
-    from pose3d.models.clifford_flow import backbone_autocast_dtype
-
-    f = cfg.features
-    fallback = f.backbone_fp16_fallback and (cfg.model.name == "clifford_flow" or f.torch_compile)
-    return bool(fallback) and backbone_autocast_dtype(cfg.device, f.backbone_bf16, True) is torch.float16
-
-
 def train_epoch(model, loader, optimizer, criterion, cfg, step=None, ema=None):
     total_loss = 0.0
     n_objects = 0
     device_type = "cuda" if cfg.device.type == "cuda" else "cpu"
 
-    # POSE3D_AMP=bf16|fp16: autocast the training forward (evaluation stays FP32). Unset: FP32 as before.
-    # The loss is scaled only where fp16 runs; in fp32 / bf16 a scaler changes nothing and costs a sync per step.
+    # POSE3D_AMP=bf16|fp16: autocast the training forward (evaluation stays FP32). Unset: FP32 as before
+    # (the scaler alone does nothing without autocast, except that it skips a step with non-finite gradients;
+    # it also covers the backbone's fp16 fallback, Features.backbone_fp16_fallback).
     amp = os.environ.get("POSE3D_AMP", "")
     amp_dtype = {"bf16": torch.bfloat16, "fp16": torch.float16}.get(amp)
-    scaler = torch.amp.GradScaler(device_type) if device_type == "cuda" and needs_grad_scaling(cfg) else None
+    scaler = torch.amp.GradScaler(device_type, enabled=amp_dtype is not torch.bfloat16) if device_type == "cuda" else None
 
     if step is None:
         step = build_step(model, criterion, cfg)

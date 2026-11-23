@@ -79,6 +79,8 @@ def test_kernel_generator_writes_a_private_offline_kernel(tmp_path, kind, accel)
     assert "torch.cuda.is_available()" in src and "WANDB_MODE" in src
     if kind in ("smoke", "train"):
         assert "psym10_dit_roll_s0" in src and "--pascal_sym" in src and "PACKED_MMAP" in src
+        # A smoke run must never be mistaken for the real one by the report: its files carry another name.
+        assert ("'psym10_dit_roll_s0_smoke'" in src) == (kind == "smoke")
     if kind == "eval":
         assert "--sym_eval_only" in src and meta["kernel_sources"] == ["someone/psym10-dit-roll-s0"]
     if kind == "canary":

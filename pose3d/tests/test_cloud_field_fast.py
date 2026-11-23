@@ -67,3 +67,12 @@ def _build(extra=()):
 def test_cliffordflow_passes_speed_flags_to_cloud_field():
     assert _build().vector_field.compiled
     assert not _build(["--no-gatr_dense_linear", "--no-gatr_compile"]).vector_field.compiled
+
+
+@pytest.mark.parametrize("variant", [["--gatr_spherical_lmax", "2"], ["--gatr_spherical_attn_lmax", "2"],
+                                     ["--gatr_attention", "dot", "--gatr_harmonic_attn_lmax", "2"],
+                                     ["--gatr_pose_harmonics", "2"]])
+def test_other_cloud_field_variants_keep_running_eager(variant):
+    """Dense + compile were verified for the plain and the cosine-attention field only; the variants that add
+    modules of their own are built as before."""
+    assert not _build(variant).vector_field.compiled

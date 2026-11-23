@@ -352,6 +352,9 @@ class CliffordFlow(nn.Module):
         # (GATrVectorField, GATrConditionHead) and for the frame_pin cloud field (GATrCloudField, the GATr-cos
         # recipe); the other GATr modules of the SYMSOL stack take the sizes only.
         gatr_plain = {k: v for k, v in (gatr or {}).items() if k not in ("dense_linear", "compile")}
+        # ... and only its plain and cosine-attention forms were checked against eager (tests/test_cloud_field_fast.py);
+        # the forms that add modules of their own keep running as before.
+        cloud_extras = bool(gatr_pose_harmonics or gatr_spherical_lmax or gatr_spherical_attn_lmax or gatr_harmonic_attn_lmax)
         if native_stf is not None and (vector_field != "gatr" or (cond_tokens, pose_tokens) != ("spherecloud", "frame_pin")
                                        or condition_head != "none"):
             raise ValueError("Native STF needs GATr + no condition head + spherecloud tokens + frame_pin pose")
@@ -498,7 +501,7 @@ class CliffordFlow(nn.Module):
                                                    spherical_attn_equivariant=gatr_spherical_attn_equivariant,
                                                    harmonic_attn_lmax=gatr_harmonic_attn_lmax,
                                                    harmonic_attn_lmin=gatr_harmonic_attn_lmin,
-                                                   attention=gatr_attention, **(gatr or {}))
+                                                   attention=gatr_attention, **(gatr_plain if cloud_extras else (gatr or {})))
         elif vector_field == "gatr":
             from pose3d.models.gatr_denoiser import GATrVectorField
             stf_blocks = stf_feature_blocks(stf_lmax, stf_channels, stf_inject) if stf_track else None

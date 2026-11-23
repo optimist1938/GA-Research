@@ -23,16 +23,21 @@ def test_verdict():
     assert verdict(t)["status"] == "rejected"                        # delta = -2.0
 
 
-def test_verdict_needs_gatr_cos_and_a_rival():
-    assert verdict({"dit": dict(FF=1.0, TT=1.0)})["status"] == "incomplete"
-    assert verdict({"gatr_cos": dict(FF=1.0, TT=1.0)})["status"] == "incomplete"
-    assert verdict({"gatr_cos": dict(FF=1.0), "dit": dict(FF=1.0, TT=2.0)})["status"] == "incomplete"
+def test_verdict_needs_all_four_models():
+    full = {"gatr_cos": dict(FF=12.0, TT=14.0), "dit": dict(FF=10.0, TT=15.0),
+            "i2s": dict(FF=11.0, TT=16.0), "wignerd": dict(FF=10.5, TT=15.5)}
+    for gone in full:
+        v = verdict({m: r for m, r in full.items() if m != gone})
+        assert v["status"] == "incomplete" and v["missing"] == [gone]       # never a verdict against two rivals
+    v = verdict({**full, "i2s": dict(FF=11.0)})
+    assert v["status"] == "incomplete" and v["missing"] == ["i2s"]
+    assert verdict({})["missing"] == ["gatr_cos", "dit", "i2s", "wignerd"]
 
 
 def _save(directory, model, arm, seed, variant, err):
     n = len(err)
     np.savez(directory / f"psym10_{model}_{arm}_s{seed}.sym_eval_{variant}.npz", err=np.asarray(err, dtype=float),
-             cls=np.arange(n) % 2, part=(np.arange(n) >= n // 2).astype(int),
+             cls=np.arange(n) % 2, part=(np.arange(n) >= n // 2).astype(int), src=np.arange(n) % (n // 2),
              theta=np.linspace(0, 6.2, n) if variant == "roll" else np.zeros(n),
              oob=np.arange(n) % 4 == 0, aperture=np.ones(n))
 
@@ -57,15 +62,15 @@ def test_load_runs_and_table(runs_dir):
     assert t["gatr_cos"] == dict(FF=10.0, FT=15.0, TF=11.0, TT=11.5)
     assert t["dit"]["FF"] == 20.0 and t["dit"]["FT"] == 25.0 and t["dit"]["TF"] == 21.0
     assert t["dit"]["TT"] == pytest.approx((21.5 + 23.5) / 2)         # the mean over the seeds of that cell
-    v = verdict(t)
-    assert v["gap_ff"] == -10.0 and v["gap_tt"] == pytest.approx(-11.0) and v["status"] == "needs_seeds"
+    assert verdict(t) == {"status": "incomplete", "missing": ["i2s", "wignerd"]}
 
 
 def test_render_is_a_complete_report(runs_dir, tmp_path):
     text = render(load_runs(runs_dir), figure=tmp_path / "theta.png")
     assert "| gatr_cos | 10.00 | 15.00 | 11.00 | 11.50 |" in text
-    assert "needs_seeds" in text and "gap(FF)" in text and "gap(TT)" in text
-    for needle in ("held-out 90 %", "PASCAL3D+ val", "inside the photograph", "2 seeds", "SO(2)", "theta.png"):
+    assert "incomplete" in text and "i2s, wignerd" in text
+    for needle in ("held-out 90 %", "PASCAL3D+ val", "inside the photograph", "2 seeds", "SO(2)", "theta.png",
+                   "augmentation", "Wigner-D", "AdamW"):
         assert needle in text, needle
     assert (tmp_path / "theta.png").stat().st_size > 1000
     single = {k: v for k, v in load_runs(runs_dir).items() if k[2] == 0}
@@ -86,3 +91,43 @@ def test_the_aperture_runs_are_a_separate_report(runs_dir):
     assert set(disc) == {("gatr_cos", "roll", 0)} and table(disc)["gatr_cos"] == dict(TT=3.0)
     assert sym_report.main(["--inputs", str(runs_dir), "--out", str(runs_dir / "d.md"), "--prefix", "psym10d"]) == 0
     assert "| gatr_cos | n/a | n/a | n/a | 3.00 |" in (runs_dir / "d.md").read_text()
+
+
+def test_two_files_for_one_cell_are_an_error(runs_dir):
+    sub = runs_dir / "zz_copy"
+    sub.mkdir()
+    _save(sub, "gatr_cos", "roll", 0, "roll", np.full(8, 90.0))             # e.g. a stale download next to the real one
+    with pytest.raises(ValueError, match="psym10_gatr_cos_roll_s0.sym_eval_roll.npz"):
+        load_runs(runs_dir)
+
+
+def test_runs_must_score_the_same_images(runs_dir):
+    sym_report.check_runs(load_runs(runs_dir))                              # the fixture is consistent
+    _save(runs_dir, "dit", "upright", 0, "roll", np.full(6, 25.0))          # another number of images
+    with pytest.raises(ValueError, match="dit"):
+        sym_report.check_runs(load_runs(runs_dir))
+    _save(runs_dir, "dit", "upright", 0, "roll", np.full(8, 25.0))
+    path = runs_dir / "psym10_dit_upright_s0.sym_eval_roll.npz"
+    a = dict(np.load(path))
+    a["src"] = a["src"] + 100                                               # the same count, other photographs
+    np.savez(path, **a)
+    with pytest.raises(ValueError, match="same images"):
+        sym_report.check_runs(load_runs(runs_dir))
+    with pytest.raises(ValueError, match="same images"):
+        sym_report.main(["--inputs", str(runs_dir), "--out", str(runs_dir / "x.md")])
+
+
+def test_smoke_files_are_not_runs(runs_dir):
+    np.savez(runs_dir / "psym10_gatr_cos_roll_s0_smoke.sym_eval_roll.npz", err=np.zeros(2), cls=np.zeros(2), part=np.zeros(2),
+             src=np.arange(2), theta=np.zeros(2), oob=np.zeros(2, dtype=bool), aperture=np.ones(2))
+    assert len(load_runs(runs_dir)[("gatr_cos", "roll", 0)]["roll"]["err"]) == 8
+
+
+def test_the_report_names_its_crop_variant(runs_dir):
+    out = runs_dir / "p.md"
+    sym_report.main(["--inputs", str(runs_dir), "--out", str(out)])
+    assert "plain square crop" in out.read_text() and "secondary" in out.read_text()
+    for name in list(runs_dir.glob("psym10_*.npz")):
+        name.rename(runs_dir / name.name.replace("psym10_", "psym10d_"))
+    sym_report.main(["--inputs", str(runs_dir), "--out", str(out), "--prefix", "psym10d"])
+    assert "disc aperture" in out.read_text() and "primary" in out.read_text()

@@ -331,7 +331,7 @@ class PascalSymVal(Dataset):
     pascal_root: the PASCAL3D+ root, or a directory written by pack_val. With `roll` every photograph has ONE angle,
     fixed by (angle_seed, part, its index in its source), so every model and every run scores the same pictures.
     Items: img, rot, cls (1,), part (0 = A, 1 = B), theta (radians), oob, aperture (the disc's radius as a share of
-    the full one; 1 without the aperture)."""
+    the full one; 1 without the aperture), src (the photograph's index in its source: (part, src) names it)."""
 
     def __init__(self, pack_dir, heldout, pascal_root, roll: bool, img_size: int = 224, angle_seed: int = 0,
                  aperture: bool = False):
@@ -375,7 +375,8 @@ class PascalSymVal(Dataset):
         img, rot, oob = _view(img, fields, theta, self.img_size, self.aperture)
         return dict(img=img, rot=rot, cls=torch.tensor((fields['cls'],), dtype=torch.long),
                     part=torch.tensor(part, dtype=torch.long), theta=torch.tensor(theta, dtype=torch.float32),
-                    oob=torch.tensor(oob, dtype=torch.bool), aperture=torch.tensor(share, dtype=torch.float32))
+                    oob=torch.tensor(oob, dtype=torch.bool), aperture=torch.tensor(share, dtype=torch.float32),
+                    src=torch.tensor(source, dtype=torch.long))
 
 
 # ---- configuration -> datasets and loaders ------------------------------------------------------------------------

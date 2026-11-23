@@ -158,7 +158,7 @@ def test_a_plain_pascal_run_keeps_its_final_evaluation(tmp_path, monkeypatch):
 def test_final_sym_evaluation_writes_arrays_and_lines(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("POSE3D_OUT_DIR", str(tmp_path))
     ds = _Indexed(12)
-    extra = lambda i: dict(ds[i], aperture=torch.tensor(1.0))
+    extra = lambda i: dict(ds[i], aperture=torch.tensor(1.0), src=torch.tensor(i))
 
     class WithAperture(Dataset):
         def __len__(self):
@@ -173,7 +173,8 @@ def test_final_sym_evaluation_writes_arrays_and_lines(tmp_path, monkeypatch, cap
     assert set(results) == {"upright", "roll"} and results["roll"]["all/n"] == 12
     for variant in ("upright", "roll"):
         saved = np.load(tmp_path / f"r3.sym_eval_{variant}.npz")
-        assert set(saved.files) == {"err", "cls", "part", "theta", "oob", "aperture"} and len(saved["err"]) == 12
+        assert set(saved.files) == {"err", "cls", "part", "theta", "oob", "aperture", "src"} and len(saved["err"]) == 12
+        assert sorted(saved["src"].tolist()) == list(range(12))
     lines = [l for l in capsys.readouterr().out.splitlines() if l.startswith("SYM_FINAL ")]
     assert len(lines) == 8 and "variant=roll subset=all median=5.500" in "\n".join(lines)
     assert all(" class_mean=" in l and " acc15=" in l and " acc30=" in l and " n=" in l for l in lines)

@@ -1,11 +1,11 @@
-"""Trainer speed options: --eval_every, fused AdamW on CUDA, loss scaling only where fp16 runs."""
+"""Trainer: --eval_every; the optimiser and the loss scaling stay as they were."""
 import numpy as np
 import pytest
 import torch
 
 from pose3d.config import parse_args
 from pose3d.engine import trainer
-from pose3d.engine.trainer import needs_grad_scaling, should_evaluate
+from pose3d.engine.trainer import should_evaluate
 from pose3d.train import build_optimizer, build_scheduler
 
 
@@ -21,35 +21,34 @@ def test_should_evaluate():
     assert all(should_evaluate(e, 12, _cfg()) for e in range(12))        # the default: every epoch, as before
 
 
-def test_adamw_is_fused_only_on_cuda():
-    assert not build_optimizer(torch.nn.Linear(2, 2), _cfg()).defaults.get("fused")
+def test_optimizer_and_loss_scaling_are_the_repositorys(monkeypatch):
+    """Two micro-optimisations of the plan were never measured on their own, so by the spec's acceptance rule they
+    are not in: AdamW stays the default (not fused), and the GradScaler stays on in fp32 as before (it also skips a
+    step whose gradients are not finite)."""
+    made = {}
 
+    class Recorder(torch.optim.AdamW):
+        def __init__(self, params, **kwargs):
+            made["adamw"] = kwargs
+            super().__init__(params, **{k: v for k, v in kwargs.items() if k != "fused"})
 
-def test_loss_scaling_only_where_fp16_runs(monkeypatch):
-    from pose3d.models import clifford_flow
+    monkeypatch.setattr(torch.optim, "AdamW", Recorder)
+    cfg = _cfg()
+    cfg.device = torch.device("cuda")
+    build_optimizer(torch.nn.Linear(2, 2), cfg)
+    assert not made["adamw"].get("fused")
 
+    class Scaler:
+        def __init__(self, device, enabled=True):
+            made["scaler"] = (device, enabled)
+
+    monkeypatch.setattr(torch.amp, "GradScaler", Scaler)
     monkeypatch.delenv("POSE3D_AMP", raising=False)
-    assert not needs_grad_scaling(_cfg())
-    assert not needs_grad_scaling(_cfg("--backbone_fp16_fallback"))      # CPU: no fp16
-    monkeypatch.setenv("POSE3D_AMP", "fp16")
-    assert needs_grad_scaling(_cfg())
+    trainer.train_epoch(torch.nn.Linear(2, 2), [], None, None, cfg, step=torch.nn.Identity())
+    assert made["scaler"] == ("cuda", True)
     monkeypatch.setenv("POSE3D_AMP", "bf16")
-    assert not needs_grad_scaling(_cfg())
-    monkeypatch.delenv("POSE3D_AMP")
-    # A GPU that only emulates bf16 (T4): the fallback runs the backbone in fp16.
-    monkeypatch.setattr(clifford_flow, "_native_bf16", lambda device: False)
-    t4 = _cfg("--backbone_fp16_fallback")
-    t4.device = torch.device("cuda")
-    assert needs_grad_scaling(t4)
-    plain = _cfg()
-    plain.device = torch.device("cuda")
-    assert not needs_grad_scaling(plain)
-    dit = _cfg("--model", "dit_flow", "--backbone_fp16_fallback")        # read only together with --torch_compile
-    dit.device = torch.device("cuda")
-    assert not needs_grad_scaling(dit)
-    dit = _cfg("--model", "dit_flow", "--backbone_fp16_fallback", "--torch_compile")
-    dit.device = torch.device("cuda")
-    assert needs_grad_scaling(dit)
+    trainer.train_epoch(torch.nn.Linear(2, 2), [], None, None, cfg, step=torch.nn.Identity())
+    assert made["scaler"] == ("cuda", False)
 
 
 def test_skipped_epochs_run_no_validation(monkeypatch):

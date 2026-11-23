@@ -216,8 +216,8 @@ class Features:
     # CliffordFlow ignores torch_compile (its GATr modules have FlowConfig.gatr_compile).
     torch_compile: bool = False
     # On a CUDA GPU without native bf16 (before sm_80: T4, P100) run the backbone under fp16 autocast instead of
-    # fp32; the trainer then scales the loss (GradScaler). Read by CliffordFlow always, by the other three models
-    # with torch_compile.
+    # fp32 (the trainer's GradScaler is on in that case, as in fp32). Read by CliffordFlow always, by the other three
+    # models with torch_compile. Not yet timed on such a GPU: off in every recipe.
     backbone_fp16_fallback: bool = False
 
     # ---- experimental (False) ---------------------------------------------------

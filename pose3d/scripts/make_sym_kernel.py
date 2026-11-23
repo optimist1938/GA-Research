@@ -244,6 +244,8 @@ def main(argv=None) -> Path:
     shape, competitions, n_gpus, gpu = ACCEL[a.accel]
     run = run_name(a.model, a.arm, a.seed, a.aperture)
     train_slug = run.replace("_", "-")
+    if a.kind == "smoke":
+        run += "_smoke"       # its files must never pass for the real run's in scripts/sym_report.py
     slug = {"canary": f"psym-canary-{a.accel}", "timing": f"psym-timing-{a.accel}",
             "smoke": f"psym-smoke-{a.model.replace('_', '-')}-{a.arm}-{a.accel}" + ("-disc" if a.aperture == "disc" else ""),
             "train": train_slug,

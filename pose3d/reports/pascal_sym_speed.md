@@ -55,6 +55,14 @@ Eight runs (4 models x 2 arms): about 2.5 h with the recipes, 4.6 h without. Bot
 over 10 h, all runs over 90 h) are far away. Not in the forecast: data loading, start-up (dependencies, packing the
 validation photographs) and the DDP overhead; the smoke kernel measures a real epoch.
 
+## Not adopted
+
+Two trainer changes of the plan were never timed on their own (the kernel above ran both in every mode, `base`
+included): fused AdamW and dropping the GradScaler in fp32 / bf16. By the acceptance rule an unmeasured option is not
+in, and both would also have changed every existing recipe of the repository (the scaler skips a step whose gradients
+are not finite), so the trainer keeps the default AdamW and its scaler. The step times above therefore flatter the
+real trainer by the cost of those two, a few per cent at most.
+
 ## Not measured
 
 2 x T4: the timing kernel `avgurpetrovich/psym-timing-t4x2` was still in Kaggle's queue when the L4 one finished
