@@ -28,6 +28,9 @@ from sym_recipes import ARMS, MODELS, flags, run_name  # noqa: E402
 IMAGE = "gcr.io/kaggle-private-byod/python@sha256:37c64f7dd9c54116ecd1bcc88817c5469b88387388fade02bfa8bf3fc647d461"
 DATASETS = ["syfry5suvzovvakmuj/ga-research-offline-deps", "syfry5suvzovvakmuj/pascal3d-synth-pack",
             "syfry5suvzovvakmuj/pascal3d"]
+# The ResNet-50 ImageNet weights (resnet50-11ad3fa6.pth) are not in ga-research-offline-deps (ResNet-101 only); every
+# pool account holds its own private copy of this dataset, which has them (canary of 2026-11-23).
+OWN_DEPS = "ga-research-offline-deps-native-bottom2"
 # machine_shape, competition that grants it, the GPUs a session must show. T4 x 2: the metadata of
 # saudic/bottom5-gatr-cosdir-h8-constlr-e120-t4x2; L4 x 4: syfry5suvzovvakmuj/pascal-full-gatr-cosdir-h8-l4x4.
 ACCEL = {"t4x2": ("NvidiaTeslaT4", [], 2, "T4"), "l4x4": ("NvidiaL4", ["gemma-4-developer-agent"], 4, "L4")}
@@ -83,7 +86,12 @@ from packaging.tags import sys_tags
 from packaging.utils import parse_wheel_filename
 supported = set(sys_tags())   # the datasets may hold one build per Python version; pip rejects the whole command on one bad wheel
 wheels = [w for d in deps for w in sorted(glob.glob(os.path.join(d, '*.whl')))] + sorted(glob.glob('/kaggle/working/wheels/*.whl'))
-wheels = [w for w in wheels if parse_wheel_filename(os.path.basename(w))[3] & supported]
+by_project = {}   # one wheel per project: two of the datasets ship gatr and einops, and pip refuses a double requirement
+for w in wheels:
+    name, _, _, tags = parse_wheel_filename(os.path.basename(w))
+    if tags & supported:
+        by_project[name] = w   # the embedded wheels come last and win
+wheels = sorted(by_project.values())
 print('wheels:', [os.path.basename(w) for w in wheels], flush=True)
 subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '--no-index', '--no-deps', '--disable-pip-version-check', *wheels], check=True)
 ckpt_dir = os.path.expanduser('~/.cache/torch/hub/checkpoints'); os.makedirs(ckpt_dir, exist_ok=True)
@@ -243,7 +251,7 @@ def main(argv=None) -> Path:
     a.out.mkdir(parents=True, exist_ok=True)
     meta = {"id": f"{a.owner}/{slug}", "title": slug, "code_file": f"{slug}.ipynb", "language": "python",
             "kernel_type": "notebook", "is_private": True, "enable_gpu": True, "enable_tpu": False,
-            "enable_internet": False, "keywords": ["gpu"], "dataset_sources": DATASETS,
+            "enable_internet": False, "keywords": ["gpu"], "dataset_sources": [*DATASETS, f"{a.owner}/{OWN_DEPS}"],
             "kernel_sources": [f"{a.owner}/{train_slug}"] if a.kind == "eval" else [],
             "competition_sources": competitions, "model_sources": [], "docker_image": IMAGE, "machine_shape": shape}
     (a.out / "kernel-metadata.json").write_text(json.dumps(meta, indent=2))

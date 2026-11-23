@@ -71,10 +71,11 @@ def test_kernel_generator_writes_a_private_offline_kernel(tmp_path, kind, accel)
     assert meta["machine_shape"] == {"t4x2": "NvidiaTeslaT4", "l4x4": "NvidiaL4"}[accel]
     assert (meta["competition_sources"] == ["gemma-4-developer-agent"]) == (accel == "l4x4")
     assert {"syfry5suvzovvakmuj/ga-research-offline-deps", "syfry5suvzovvakmuj/pascal3d-synth-pack",
-            "syfry5suvzovvakmuj/pascal3d"} <= set(meta["dataset_sources"])
+            "syfry5suvzovvakmuj/pascal3d", "someone/ga-research-offline-deps-native-bottom2"} == set(meta["dataset_sources"])
     nb = json.loads((tmp_path / meta["code_file"]).read_text())
     src = "\n".join("".join(c["source"]) for c in nb["cells"])
     compile(src, "kernel", "exec")                                   # every cell is valid Python
+    assert "by_project" in src                                       # one wheel per project: two datasets ship gatr / einops
     assert "torch.cuda.is_available()" in src and "WANDB_MODE" in src
     if kind in ("smoke", "train"):
         assert "psym10_dit_roll_s0" in src and "--pascal_sym" in src and "PACKED_MMAP" in src

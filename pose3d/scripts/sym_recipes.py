@@ -10,9 +10,10 @@ images: `roll` (a fresh uniform in-plane roll at every read) and `upright` (the 
 MODELS = ("gatr_cos", "dit", "i2s", "wignerd")
 ARMS = ("roll", "upright")
 
-COMMON = [
-    "--dataset", "pascal", "--pascal_sym", "--pascal_train_fraction", "0.1", "--pascal_views_per_epoch", "22500",
-    "--encoder", "resnet50", "--no-use_warp", "--no-use_synth", "--no-ema", "--no-pre_cache", "--fixed_val_noise",
+DATA = ["--dataset", "pascal", "--pascal_sym", "--pascal_train_fraction", "0.1", "--pascal_views_per_epoch", "22500",
+        "--no-use_warp", "--no-use_synth", "--no-pre_cache"]
+TRAIN = [
+    "--encoder", "resnet50", "--no-ema", "--fixed_val_noise",
     "--batch_size", "64", "--n_epochs", "40", "--optimizer", "adamw", "--lr", "1e-4", "--lr_scaling", "sqrt",
     "--lr_schedule", "cosine", "--warmup_epochs", "0", "--eval_every", "5", "--i2s_eval_rec_level", "5",
     "--ddp", "--sync_bn",
@@ -44,9 +45,14 @@ SPEED = {"gatr_cos": [], "dit": ["--torch_compile"], "i2s": ["--torch_compile"],
 SLOW = ["--no-gatr_dense_linear", "--no-gatr_compile", "--no-backbone_bf16"]
 
 
+def model_flags(model: str, fast: bool = True) -> list[str]:
+    """The model, optimiser and speed flags without the dataset (scripts/time_models.py builds from these)."""
+    return [*MODEL[model], *TRAIN, *(SPEED[model] if fast else SLOW)]
+
+
 def flags(model: str, arm: str, seed: int = 0, fast: bool = True) -> list[str]:
     """fast=False: the same recipe with every speed option off (the timing baseline)."""
-    return [*MODEL[model], *COMMON, *ARM[arm], *(SPEED[model] if fast else SLOW), "--seed", str(seed)]
+    return [*model_flags(model, fast), *DATA, *ARM[arm], "--seed", str(seed)]
 
 
 def run_name(model: str, arm: str, seed: int) -> str:
