@@ -23,7 +23,7 @@ import tarfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from sym_recipes import ARMS, MODELS, flags, run_name  # noqa: E402
+from sym_recipes import APERTURE, ARMS, MODELS, flags, run_name  # noqa: E402
 
 IMAGE = "gcr.io/kaggle-private-byod/python@sha256:37c64f7dd9c54116ecd1bcc88817c5469b88387388fade02bfa8bf3fc647d461"
 DATASETS = ["syfry5suvzovvakmuj/ga-research-offline-deps", "syfry5suvzovvakmuj/pascal3d-synth-pack",
@@ -232,6 +232,7 @@ def main(argv=None) -> Path:
     ap.add_argument("--model", choices=MODELS, default="gatr_cos")
     ap.add_argument("--arm", choices=ARMS, default="roll")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--aperture", choices=sorted(APERTURE), default="none")
     ap.add_argument("--owner", required=True, help="Kaggle user name that will own the kernel")
     ap.add_argument("--accel", required=True, choices=sorted(ACCEL))
     ap.add_argument("--out", required=True, type=Path)
@@ -241,13 +242,14 @@ def main(argv=None) -> Path:
     a = ap.parse_args(argv)
 
     shape, competitions, n_gpus, gpu = ACCEL[a.accel]
-    run = run_name(a.model, a.arm, a.seed)
+    run = run_name(a.model, a.arm, a.seed, a.aperture)
     train_slug = run.replace("_", "-")
     slug = {"canary": f"psym-canary-{a.accel}", "timing": f"psym-timing-{a.accel}",
-            "smoke": f"psym-smoke-{a.model.replace('_', '-')}-{a.arm}-{a.accel}", "train": train_slug,
+            "smoke": f"psym-smoke-{a.model.replace('_', '-')}-{a.arm}-{a.accel}" + ("-disc" if a.aperture == "disc" else ""),
+            "train": train_slug,
             "eval": f"{train_slug}-eval"}[a.kind]
-    args = [] if a.kind in ("canary", "timing") else [*flags(a.model, a.arm, a.seed), *(SMOKE if a.kind == "smoke" else []),
-                                                      *a.extra]
+    args = [] if a.kind in ("canary", "timing") else [*flags(a.model, a.arm, a.seed, aperture=a.aperture),
+                                                      *(SMOKE if a.kind == "smoke" else []), *a.extra]
     env = dict(e.split("=", 1) for e in a.env)
     if a.kind == "smoke":
         env.setdefault("POSE3D_SYM_EVAL_LIMIT", "128")

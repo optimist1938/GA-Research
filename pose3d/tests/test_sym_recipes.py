@@ -83,3 +83,24 @@ def test_kernel_generator_writes_a_private_offline_kernel(tmp_path, kind, accel)
         assert "--sym_eval_only" in src and meta["kernel_sources"] == ["someone/psym10-dit-roll-s0"]
     if kind == "canary":
         assert "real_train.idx.npy" in src and "resnet50" in src
+
+
+def test_aperture_variant_has_its_own_names_and_flag():
+    assert run_name("dit", "roll", 0, aperture="disc") == "psym10d_dit_roll_s0"
+    assert run_name("dit", "roll", 0, aperture="none") == "psym10_dit_roll_s0"
+    disc, plain = flags("dit", "roll", aperture="disc"), flags("dit", "roll")
+    assert disc[disc.index("--pascal_aperture") + 1] == "disc" and "--pascal_aperture" not in plain
+    assert parse_args(["--path_to_datasets=/tmp", *disc]).data.pascal_aperture == "disc"
+    with pytest.raises(KeyError):
+        flags("dit", "roll", aperture="square")
+
+
+def test_kernel_of_the_aperture_variant(tmp_path):
+    import make_sym_kernel
+
+    make_sym_kernel.main(["--kind", "train", "--model", "i2s", "--arm", "upright", "--aperture", "disc", "--owner", "someone",
+                          "--accel", "l4x4", "--out", str(tmp_path), "--code", "stub"])
+    meta = json.loads((tmp_path / "kernel-metadata.json").read_text())
+    assert meta["id"] == "someone/psym10d-i2s-upright-s0"
+    src = (tmp_path / meta["code_file"]).read_text()
+    assert "psym10d_i2s_upright_s0" in src and "--pascal_aperture" in src

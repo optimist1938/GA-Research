@@ -76,3 +76,13 @@ def test_main_writes_the_report(runs_dir, tmp_path):
     out = tmp_path / "report" / "r.md"
     assert sym_report.main(["--inputs", str(runs_dir), "--out", str(out)]) == 0
     assert out.read_text().startswith("# ") and (out.parent / "r_theta.png").exists()
+
+
+def test_the_aperture_runs_are_a_separate_report(runs_dir):
+    _save(runs_dir, "gatr_cos", "roll", 0, "roll", np.full(8, 3.0))
+    (runs_dir / "psym10_gatr_cos_roll_s0.sym_eval_roll.npz").rename(runs_dir / "psym10d_gatr_cos_roll_s0.sym_eval_roll.npz")
+    plain, disc = load_runs(runs_dir), load_runs(runs_dir, prefix="psym10d")
+    assert ("gatr_cos", "roll", 0) in plain and "roll" not in plain[("gatr_cos", "roll", 0)]
+    assert set(disc) == {("gatr_cos", "roll", 0)} and table(disc)["gatr_cos"] == dict(TT=3.0)
+    assert sym_report.main(["--inputs", str(runs_dir), "--out", str(runs_dir / "d.md"), "--prefix", "psym10d"]) == 0
+    assert "| gatr_cos | n/a | n/a | n/a | 3.00 |" in (runs_dir / "d.md").read_text()

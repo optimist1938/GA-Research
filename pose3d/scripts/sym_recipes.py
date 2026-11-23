@@ -21,6 +21,9 @@ TRAIN = [
 ]
 
 ARM = {"roll": ["--pascal_roll", "uniform"], "upright": ["--pascal_roll", "none"]}
+# The crop: "none" is the plain square (the photograph's border is visible in most crops and tells the roll), "disc"
+# shows it through the largest disc that stays inside the photograph (datasets/pascal_sym.py). Each has its own runs.
+APERTURE = {"none": ([], "psym10"), "disc": (["--pascal_aperture", "disc"], "psym10d")}
 
 MODEL = {
     # GATr-cos: the Pascal kernel syfry5suvzovvakmuj/pascal-full-gatr-cosdir-h8-l4x4 (cosine attention through
@@ -51,10 +54,10 @@ def model_flags(model: str, fast: bool = True) -> list[str]:
     return [*MODEL[model], *TRAIN, *(SPEED[model] if fast else SLOW)]
 
 
-def flags(model: str, arm: str, seed: int = 0, fast: bool = True) -> list[str]:
+def flags(model: str, arm: str, seed: int = 0, fast: bool = True, aperture: str = "none") -> list[str]:
     """fast=False: the same recipe with every speed option off (the timing baseline)."""
-    return [*model_flags(model, fast), *DATA, *ARM[arm], "--seed", str(seed)]
+    return [*model_flags(model, fast), *DATA, *ARM[arm], *APERTURE[aperture][0], "--seed", str(seed)]
 
 
-def run_name(model: str, arm: str, seed: int) -> str:
-    return f"psym10_{model}_{arm}_s{seed}"
+def run_name(model: str, arm: str, seed: int, aperture: str = "none") -> str:
+    return f"{APERTURE[aperture][1]}_{model}_{arm}_s{seed}"

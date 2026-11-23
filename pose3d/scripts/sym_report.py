@@ -28,14 +28,13 @@ from pose3d.engine.sym_eval import THETA_BINS, sym_report  # noqa: E402
 CELLS = {"FF": ("upright", "upright"), "FT": ("upright", "roll"), "TF": ("roll", "upright"), "TT": ("roll", "roll")}
 MAIN = "all/class_mean_median"
 THRESHOLD = 1.0                                   # degrees
-_NAME = re.compile(rf"^psym10_({'|'.join(MODELS)})_({'|'.join(ARMS)})_s(\d+)\.sym_eval_(upright|roll)\.npz$")
-
-
-def load_runs(inputs) -> dict:
-    """{(model, arm, seed): {variant: arrays}} of every result file under `inputs`."""
+def load_runs(inputs, prefix: str = "psym10") -> dict:
+    """{(model, arm, seed): {variant: arrays}} of every result file under `inputs` whose run name starts with
+    `prefix` (sym_recipes.APERTURE: psym10 = the plain crop, psym10d = the disc aperture)."""
+    name = re.compile(rf"^{re.escape(prefix)}_({'|'.join(MODELS)})_({'|'.join(ARMS)})_s(\d+)\.sym_eval_(upright|roll)\.npz$")
     runs = {}
     for path in sorted(Path(inputs).rglob("*.npz")):
-        m = _NAME.match(path.name)
+        m = name.match(path.name)
         if m:
             with np.load(path) as saved:
                 runs.setdefault((m[1], m[2], int(m[3])), {})[m[4]] = {k: saved[k] for k in saved.files}
@@ -160,8 +159,9 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--inputs", required=True)
     ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--prefix", default="psym10", help="psym10: the plain crop; psym10d: the disc aperture")
     a = ap.parse_args(argv)
-    runs = load_runs(a.inputs)
+    runs = load_runs(a.inputs, a.prefix)
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(render(runs, figure=a.out.with_name(a.out.stem + "_theta.png")))
     print(f"{len(runs)} runs -> {a.out}; verdict: {verdict(table(runs))}")
