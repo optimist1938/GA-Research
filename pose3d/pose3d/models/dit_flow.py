@@ -189,15 +189,17 @@ class DiTFlow(nn.Module):
                  freeze_backbone: bool = False, n_time_samples: int = 8, n_cond_tokens: int = 64,
                  dim: int = 112, blocks: int = 4, heads: int = 4, mlp_ratio: float = 4.0, pose_lmax: int = 0,
                  point_input: bool = False, sphere_input: bool = False, sphere_channels: int = 32,
-                 sphere_nside: int = 4):
+                 sphere_nside: int = 4, compile: bool = False, backbone_bf16: bool = False,
+                 backbone_fp16_fallback: bool = False):
         super().__init__()
         self.n_time_samples = max(1, int(n_time_samples))
+        half = dict(bf16=backbone_bf16, fp16_fallback=backbone_fp16_fallback)   # the backbone's autocast
         if sphere_input:
             # The 88 hemisphere points of the SO(3)-Fourier head (same 1x1 conv width, same lift) as DiT tokens:
             # the equivariant sphere part replaced by a plain DiT (the "high-l vs equivariance" control).
             lift = ImageToMultivectors(algebra, pretrained_backbone=pretrained_backbone, encoder_type=encoder_type,
                                        freeze_backbone=freeze_backbone, conv_adapter=False, cond_tokens="sphere",
-                                       sphere=dict(c_s=sphere_channels, nside=sphere_nside, lift_only=True))
+                                       sphere=dict(c_s=sphere_channels, nside=sphere_nside, lift_only=True), **half)
             self.adapter = SphereTokens(lift)
             self.condition_head = DiTConditionHead(self.adapter.n_tokens, self.adapter.width, n_cond_tokens, dim,
                                                    heads, mlp_ratio)
@@ -208,10 +210,25 @@ class DiTFlow(nn.Module):
         else:
             self.adapter = ImageToMultivectors(algebra, pretrained_backbone=pretrained_backbone,
                                                encoder_type=encoder_type, freeze_backbone=freeze_backbone,
-                                               conv_adapter=False)
+                                               conv_adapter=False, **half)
             self.condition_head = DiTConditionHead(self.adapter.n_mv, 2**algebra.dim, n_cond_tokens, dim, heads,
                                                    mlp_ratio)
         self.vector_field = DiTVectorField(dim, blocks, heads, mlp_ratio, pose_lmax=pose_lmax)
+        self.compiled = bool(compile)
+        self._compile_heads()
+
+    def _compile_heads(self):
+        """torch.compile on the two transformers (Features.torch_compile). Module.compile(), not torch.compile(module):
+        the state_dict keys stay unprefixed, so checkpoints load either way."""
+        if self.compiled:
+            self.vector_field.compile()
+            self.condition_head.compile()
+
+    def __setstate__(self, state):
+        # A deep copy (the EMA weights) drops Module.compile()'s compiled call: compile the copy again.
+        super().__setstate__(state)
+        if self.__dict__.get("compiled"):
+            self._compile_heads()
 
     def condition(self, x):
         return self.condition_head(self.adapter(x))

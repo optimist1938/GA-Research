@@ -1,5 +1,7 @@
 """The published Image2Sphere model wrapped for this repo's training harness."""
 
+import functools
+
 import torch
 import torch.nn as nn
 
@@ -11,6 +13,23 @@ from pose3d.models.encoders import (
     freeze_encoder,
     is_dense_backbone,
 )
+
+
+@functools.lru_cache(maxsize=None)
+def _autocast_class(cls):
+    """`cls` with its forward under the backbone autocast (clifford_flow.backbone_autocast_dtype); the output is
+    raised back to float32. Only the class of the encoder changes, so parameters and keys stay the same."""
+    from pose3d.models.clifford_flow import backbone_autocast_dtype
+
+    class AutocastEncoder(cls):
+        def forward(self, x):
+            dtype = backbone_autocast_dtype(x.device, *self.autocast_flags)
+            if dtype is None:
+                return super().forward(x)
+            with torch.autocast(x.device.type, dtype=dtype):
+                return super().forward(x.contiguous(memory_format=torch.channels_last)).float()
+
+    return AutocastEncoder
 
 
 class I2SReal(nn.Module):
@@ -52,6 +71,9 @@ class I2SReal(nn.Module):
         normalize_input: bool = True,
         depth_anything_model: str = DEPTH_ANYTHING_DEFAULT,
         freeze_backbone: bool = False,
+        compile: bool = False,
+        backbone_bf16: bool = False,
+        backbone_fp16_fallback: bool = False,
     ):
         super().__init__()
         import image2sphere.predictor as _predictor
@@ -114,6 +136,18 @@ class I2SReal(nn.Module):
         self.lmax = lmax
         self.eval_rec_level = eval_rec_level
         self._grid = None
+
+        # Speed options (Features.torch_compile), same parameters and state_dict keys: the ResNet encoder under the
+        # backbone autocast and through torch.compile; the e3nn head stays eager and in full precision.
+        self.bf16, self.fp16_fallback = bool(backbone_bf16), bool(backbone_fp16_fallback)
+        self.compiled = bool(compile)
+        encoder = self.net.encoder
+        if self.bf16 or self.fp16_fallback:
+            encoder.to(memory_format=torch.channels_last)
+            encoder.autocast_flags = (self.bf16, self.fp16_fallback)
+            encoder.__class__ = _autocast_class(type(encoder))
+        if self.compiled:
+            encoder.compile()
 
         # Pascal3D hands over [0, 1] images. Upstream feeds those straight to an
         # ImageNet-pretrained ResNet, but every other pretrained path in this repo

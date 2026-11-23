@@ -45,6 +45,7 @@ def _clifford_flow(cfg: Config, algebra) -> nn.Module:
         mlp_heads=f.mlp_heads,
         fisher_checkpoint=fl.fisher_checkpoint if f.fisher_prior else None,
         backbone_bf16=f.backbone_bf16,
+        backbone_fp16_fallback=f.backbone_fp16_fallback,
         cond_tokens=fl.cond_tokens,
         so2_channels=fl.so2_channels,
         so2_up_token=fl.so2_up_token,
@@ -86,6 +87,13 @@ def _mlp_flow(cfg: Config, algebra) -> nn.Module:
     )
 
 
+def _speed(cfg: Config) -> dict:
+    """Features.torch_compile for the models without GATr: compile + the backbone autocast, both off without it."""
+    f = cfg.features
+    return dict(compile=f.torch_compile, backbone_bf16=f.torch_compile and f.backbone_bf16,
+                backbone_fp16_fallback=f.torch_compile and f.backbone_fp16_fallback)
+
+
 def _dit_flow(cfg: Config, algebra) -> nn.Module:
     from pose3d.models.dit_flow import DiTFlow
 
@@ -106,6 +114,7 @@ def _dit_flow(cfg: Config, algebra) -> nn.Module:
         sphere_input=fl.dit_sphere_tokens,
         sphere_channels=fl.so3f_s2_channels,
         sphere_nside=fl.so3f_nside,
+        **_speed(cfg),
     )
 
 
@@ -120,6 +129,7 @@ def _wignerd(cfg: Config, algebra) -> nn.Module:
         normalize_input=cfg.i2s.i2s_normalize,
         loss_weights=cfg.i2s.wigner_loss_weights,
         loss_reduction=cfg.i2s.wigner_loss_reduction,
+        **_speed(cfg),
     )
 
 
@@ -135,6 +145,7 @@ def _i2s_real(cfg: Config, algebra) -> nn.Module:
         normalize_input=cfg.i2s.i2s_normalize,
         depth_anything_model=cfg.model.depth_anything_model,
         freeze_backbone=cfg.features.freeze_encoder,
+        **_speed(cfg),
     )
 
 

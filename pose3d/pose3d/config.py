@@ -52,6 +52,7 @@ ModelName = Literal[
     "mlp_flow",        # non-equivariant flow-matching baseline
     "dit_flow",        # non-equivariant flow matching with a DiT (transformer) denoiser
     "i2s_real",        # published Image2Sphere, adapted to this harness
+    "wignerd",         # Lee & Cho 2024 (arXiv 2411.00543): Image2Sphere trunk regressing Wigner-D coefficients
     "i2s",             # in-repo I2S with a GA head (average-pooled features)
     "ga_i2s",          # in-repo I2S with the GA pixel encoder
     "tralalero",       # direct regression with a GA head
@@ -202,6 +203,16 @@ class Features:
     # 6000; a full run scored the same as fp32 (module docstring). GPUs without native bf16
     # (before sm_80, e.g. T4) run the backbone in fp32 anyway.
     backbone_bf16: bool = True
+    # The speed options of the models without GATr (dit_flow, i2s_real, wignerd), off by default so their existing
+    # recipes are untouched. torch_compile: torch.compile on DiT's vector field and condition head, and on the
+    # ResNet encoder of i2s_real / wignerd (the e3nn head stays eager), AND the backbone autocast for these three
+    # models: bf16 where it is native (backbone_bf16, as CliffordFlow), see backbone_fp16_fallback for the rest.
+    # CliffordFlow ignores torch_compile (its GATr modules have FlowConfig.gatr_compile).
+    torch_compile: bool = False
+    # On a CUDA GPU without native bf16 (before sm_80: T4, P100) run the backbone under fp16 autocast instead of
+    # fp32; the trainer then scales the loss (GradScaler). Read by CliffordFlow always, by the other three models
+    # with torch_compile.
+    backbone_fp16_fallback: bool = False
 
     # ---- experimental (False) ---------------------------------------------------
     # With ram_memory, cache the file reads instead of augmented crops so use_warp stays

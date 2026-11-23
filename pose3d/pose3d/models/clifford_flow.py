@@ -69,6 +69,18 @@ def _native_bf16(device):
     return device.type == "cpu"
 
 
+def backbone_autocast_dtype(device, bf16: bool, fp16_fallback: bool):
+    """The autocast dtype of the image backbone on `device`, or None for full precision: bf16 where it is native
+    (`bf16`), fp16 on a CUDA GPU that only emulates bf16 (`fp16_fallback`)."""
+    device = torch.device(device)
+    native = _native_bf16(device)
+    if bf16 and native:
+        return torch.bfloat16
+    if fp16_fallback and device.type == "cuda" and not native:
+        return torch.float16
+    return None
+
+
 class ImageToMultivectors(nn.Module):
     """Backbone -> ConvAdapter -> a (grid x grid) sequence of multivectors."""
 
@@ -79,6 +91,7 @@ class ImageToMultivectors(nn.Module):
                  adapter_channels: int = 256,
                  conv_adapter: bool = True,
                  bf16: bool = False,
+                 fp16_fallback: bool = False,
                  cond_tokens: str = "pooled",
                  so2_channels: int = 128,
                  so2_up_token: bool = False,
@@ -110,7 +123,7 @@ class ImageToMultivectors(nn.Module):
         if cond_tokens in ("points", "pointsphere", "pointcloud", "pointgatrsphere"):
             # The input is a point cloud (B, N, 3), not an image: no backbone (datasets/modelnet_points.py).
             self.backbone, self.frozen_backbone, self.use_conv_adapter = nn.Identity(), False, False
-            self.bf16 = False   # nothing to run in bf16 without a backbone
+            self.bf16 = self.fp16_fallback = False   # nothing to run in half precision without a backbone
             self.cond_tokens = cond_tokens
             if cond_tokens == "pointcloud":
                 # The raw cloud, for the GATr condition head (PointGATrEncoder) to compress.
@@ -138,7 +151,8 @@ class ImageToMultivectors(nn.Module):
         # The backbone alone under bf16 autocast, channels_last; the GA heads stay fp32 (lgatr's
         # advice: mixed precision hurts the multivector maths).
         self.bf16 = bool(bf16)
-        if self.bf16:
+        self.fp16_fallback = bool(fp16_fallback)   # fp16 where bf16 is not native (backbone_autocast_dtype)
+        if self.bf16 or self.fp16_fallback:
             self.backbone.to(memory_format=torch.channels_last)
         backbone_channels = self.backbone.output_shape[0]
 
@@ -223,9 +237,10 @@ class ImageToMultivectors(nn.Module):
         return self
 
     def _backbone(self, x):
-        if not (self.bf16 and _native_bf16(x.device)):
+        dtype = backbone_autocast_dtype(x.device, self.bf16, self.fp16_fallback)
+        if dtype is None:
             return self.backbone(x)
-        with torch.autocast(x.device.type, dtype=torch.bfloat16):
+        with torch.autocast(x.device.type, dtype=dtype):
             return self.backbone(x.contiguous(memory_format=torch.channels_last)).float()
 
     def forward(self, x):
@@ -306,6 +321,7 @@ class CliffordFlow(nn.Module):
                  native_stf: dict = None,
                  fisher_checkpoint: str = None,
                  backbone_bf16: bool = False,
+                 backbone_fp16_fallback: bool = False,
                  cond_tokens: str = "pooled",
                  so2_channels: int = 128,
                  so2_up_token: bool = False,
@@ -422,7 +438,8 @@ class CliffordFlow(nn.Module):
                 algebra, grid=adapter_grid, pretrained_backbone=pretrained_backbone,
                 encoder_type=encoder_type, depth_anything_model=depth_anything_model,
                 freeze_backbone=freeze_backbone, adapter_channels=adapter_channels,
-                conv_adapter=conv_adapter, bf16=backbone_bf16, cond_tokens=cond_tokens, so2_channels=so2_channels,
+                conv_adapter=conv_adapter, bf16=backbone_bf16, fp16_fallback=backbone_fp16_fallback,
+                cond_tokens=cond_tokens, so2_channels=so2_channels,
                 so2_up_token=so2_up_token, so2_split_norm=so2_split_norm,
                 so2_tokens=n_cond_mv if condition_head == "none" else 0,
                 dircloud_scalars=dircloud_scalars, dircloud_up_token=dircloud_up_token,
