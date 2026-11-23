@@ -124,3 +124,36 @@ def test_edge_and_degenerate_boxes_do_not_crash(sample, bbox):
     assert isinstance(oob, bool)
     if bbox == [20, 20, 20, 20]:
         assert oob                                                # a point has no scale: flagged, not crashed
+
+
+# ---- the disc aperture: nothing outside the photograph is ever shown, so no straight border gives the roll away ----
+
+def test_aperture_radius_does_not_depend_on_theta(sample):
+    from pose3d.datasets.pascal_sym import aperture_radius
+
+    r0 = aperture_radius(*sample[1:], theta=0.0)
+    assert 0.0 <= r0 <= 112.0
+    assert all(abs(aperture_radius(*sample[1:], theta=th) - r0) < 1e-6 for th in THETAS)
+
+
+def test_aperture_hides_everything_outside_the_photograph(sample):
+    from pose3d.datasets.pascal_sym import aperture_radius
+
+    radius = aperture_radius(*sample[1:])
+    white = sample._replace(img=np.full_like(sample.img, 255))          # a white photograph: black = outside it
+    yy, xx = np.mgrid[:224, :224]
+    dist = np.hypot(xx - 112, yy - 112)
+    for th in [0.0, 0.7, 2.9]:
+        crop, _, _ = roll_crop(*white, theta=th, aperture=True)
+        assert np.all(crop[dist > radius] == 0)                         # masked outside the disc
+        assert np.all(crop[dist <= radius - 1] == 1)                    # and no border inside it
+    if radius < 111:                                                    # the plain crop does show the border
+        assert (roll_crop(*white, theta=0.7)[0][dist <= 112] == 0).any()
+
+
+def test_with_the_aperture_the_whole_picture_turns(sample):
+    c0, _, _ = roll_crop(*sample, theta=0.0, aperture=True)
+    for th in [0.5, 2.2]:
+        c, _, _ = roll_crop(*sample, theta=th, aperture=True)
+        turned = skimage.transform.rotate(c0, np.degrees(th), order=1, center=(112, 112))
+        assert np.abs(turned - c).mean() < 0.02                         # every pixel, corners included
