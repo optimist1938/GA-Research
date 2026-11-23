@@ -106,3 +106,11 @@ def test_kernel_of_the_aperture_variant(tmp_path):
     assert meta["id"] == "someone/psym10d-i2s-upright-s0"
     src = (tmp_path / meta["code_file"]).read_text()
     assert "psym10d_i2s_upright_s0" in src and "--pascal_aperture" in src
+
+
+def test_models_with_an_unused_parameter_tell_ddp():
+    """Upstream Image2Sphere never uses net.feature_sphere.bias (i2s_real and wignerd share the trunk); DDP stops at
+    the second step unless it is told to look for parameters without a gradient."""
+    for model in MODELS:
+        cfg = parse_args(["--path_to_datasets=/tmp", *flags(model, "roll")])
+        assert cfg.distributed.ddp_find_unused == (model in ("i2s", "wignerd")), model

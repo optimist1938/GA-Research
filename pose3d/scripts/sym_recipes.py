@@ -36,11 +36,13 @@ MODEL = {
     # 4 blocks, 4 heads, 64 condition tokens).
     "dit": ["--model", "dit_flow"],
     # Image2Sphere: the AdamW recipe of notebooks/i2s-symsol-runner.ipynb keeps the default gradient clip (1.0).
-    "i2s": ["--model", "i2s_real", "--grad_clip", "1.0"],
+    # --ddp_find_unused: upstream's net.feature_sphere.bias takes no part in the forward, and DDP refuses a parameter
+    # without a gradient otherwise (both Image2Sphere-trunk models; their earlier runs here were single-GPU).
+    "i2s": ["--model", "i2s_real", "--grad_clip", "1.0", "--ddp_find_unused"],
     # Wigner-D: its own recipes (notebooks/wignerd-runner-offline.ipynb, wignerd-symsol-runner-offline.ipynb) never
     # clip and use the unit-weighted sum over the 455 coefficients (reports/wignerd_reproduction.md).
     "wignerd": ["--model", "wignerd", "--grad_clip", "0", "--wigner_loss_weights", "unit",
-                "--wigner_loss_reduction", "sum"],
+                "--wigner_loss_reduction", "sum", "--ddp_find_unused"],
 }
 
 # Speed options that are ON in the recipe (Features.torch_compile; GATr-cos has dense + compile + bf16 by default).
