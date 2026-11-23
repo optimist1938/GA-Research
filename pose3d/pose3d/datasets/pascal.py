@@ -212,7 +212,7 @@ def prepare_ram_cache(cfg):
     a sanity check or another dataset).
     """
     f, d = cfg.features, cfg.data
-    if cfg.run.dataset != "pascal" or cfg.run.sanity_check or not f.ram_memory or f.raw_cache:
+    if cfg.run.dataset != "pascal" or cfg.run.sanity_check or not f.ram_memory or f.raw_cache or d.pascal_sym:
         return None
     if all(_cache_file(d.ram_cache_dir, s) is not None and _cache_file(d.ram_cache_dir, s).exists()
            for s in ("train", "val")):
@@ -244,6 +244,10 @@ def create_dataloaders(cfg):
     elif cfg.run.dataset in ("modelnet10", "symsol", "modelnet10_points", "symsol_points"):
         from pose3d.datasets.benchmarks import create_benchmark_datasets
         train_dataset, val_dataset = create_benchmark_datasets(cfg)
+    elif cfg.data.pascal_sym and not cfg.run.sanity_check:
+        # The symmetrised PASCAL3D+ study: 10 % of the real pack, rolled or upright; the monitor set is PASCAL3D+ val.
+        from pose3d.datasets.pascal_sym import sym_datasets
+        train_dataset, val_dataset = sym_datasets(cfg)
     elif not cfg.run.sanity_check:
         train_dataset = _train_dataset(cfg)
         val_dataset = _val_dataset(cfg)

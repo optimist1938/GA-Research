@@ -53,6 +53,11 @@ def maybe_relaunch(cfg, argv=None):
     from pose3d.datasets.pascal import prepare_ram_cache
 
     argv = list(sys.argv[1:] if argv is None else argv)
+    if cfg.data.pascal_sym and cfg.run.dataset == "pascal":
+        # The PASCAL3D+ validation photographs are packed once, here; the ranks find them through
+        # POSE3D_SYM_VAL_PACK instead of each scanning the dataset tree (datasets/pascal_sym.val_root).
+        from pose3d.datasets.pascal_sym import val_root
+        val_root(cfg)
     cache_dir = prepare_ram_cache(cfg)
     if cache_dir is not None:
         argv.append(f"--ram_cache_dir={cache_dir}")

@@ -249,6 +249,21 @@ class DataConfig:
     # Draw synthetic images with the pack's importance weights (restores the PASCAL3D+ viewpoint
     # distribution after the ShapeNet-v2 azimuth relabel). Off: uniform draws, as Image2Sphere.
     synth_pack_weights: bool = False
+    # The symmetrised PASCAL3D+ study (datasets/pascal_sym.py, docs/superpowers/specs/2026-11-23-pascal-sym-10pct-design.md).
+    # pascal_sym: train on a stratified pascal_train_fraction of the real pack (seed pascal_split_seed),
+    # pascal_views_per_epoch views per epoch; the rest of the pack plus PASCAL3D+ val is the validation set of the
+    # final evaluation (engine/sym_eval.py), PASCAL3D+ val alone the per-epoch monitor. Needs --no-use_warp
+    # --no-use_synth and the pack (synth_pack_dir). Crops are framed by the box's circumscribed circle.
+    pascal_sym: bool = False
+    # none: upright crops (the control arm). uniform: a fresh uniform in-plane roll at every training read, one fixed
+    # angle per image in the monitor set.
+    pascal_roll: Literal["none", "uniform"] = "none"
+    pascal_train_fraction: float = 0.1
+    pascal_views_per_epoch: int = 22500
+    pascal_split_seed: int = 0
+    # disc: show every crop through the largest disc about its centre that stays inside the photograph, so that no
+    # straight photo border gives the roll away (pascal_sym.aperture_radius). none: the plain square crop.
+    pascal_aperture: Literal["none", "disc"] = "none"
     # --dataset symsol: which shape subset (datasets/symsol.py SHAPE_SETS).
     # 1: the standard 5-shape benchmark (tet, cube, icosa, cone, cyl). 2/3/4: the single-shape
     # near-symmetric variants (sphereX/cylO/tetX).
@@ -749,7 +764,7 @@ SYNTH_PACK_DIRS = (
 def _auto_synth_pack(cfg: Config) -> None:
     """Point --synth_pack_dir at the mounted pack when the run asks for warp / synthetic data."""
     f, d = cfg.features, cfg.data
-    if d.synth_pack_dir or cfg.run.dataset != "pascal" or not (f.use_warp or f.use_synth):
+    if d.synth_pack_dir or cfg.run.dataset != "pascal" or not (f.use_warp or f.use_synth or d.pascal_sym):
         return
     for directory in SYNTH_PACK_DIRS:
         if (pathlib.Path(directory) / "synth_index.npy").exists():

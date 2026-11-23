@@ -21,6 +21,7 @@ Two differences from Image2Sphere's crop, in both arms of the study:
 """
 import io
 import os
+import tempfile
 import time
 
 import numpy as np
@@ -375,6 +376,79 @@ class PascalSymVal(Dataset):
         return dict(img=img, rot=rot, cls=torch.tensor((fields['cls'],), dtype=torch.long),
                     part=torch.tensor(part, dtype=torch.long), theta=torch.tensor(theta, dtype=torch.float32),
                     oob=torch.tensor(oob, dtype=torch.bool), aperture=torch.tensor(share, dtype=torch.float32))
+
+
+# ---- configuration -> datasets and loaders ------------------------------------------------------------------------
+
+def val_root(cfg) -> str:
+    """Where part B is read from: the validation photographs packed once per run (pack_val), reused by every
+    dataset of this process and, through the environment variable POSE3D_SYM_VAL_PACK, by the DDP ranks it starts."""
+    packed = os.environ.get("POSE3D_SYM_VAL_PACK")
+    if not packed or not os.path.exists(os.path.join(packed, "real", f"{VAL_PACK}.idx.npy")):
+        t0 = time.time()
+        packed = pack_val(cfg.run.path_to_datasets, tempfile.mkdtemp(prefix="pose3d_sym_val_"))
+        os.environ["POSE3D_SYM_VAL_PACK"] = packed
+        print(f"pascal_sym: packed the PASCAL3D+ validation photographs into {packed} in {time.time() - t0:.0f}s",
+              flush=True)
+    return packed
+
+
+def _split(cfg):
+    f, d = cfg.features, cfg.data
+    if f.use_warp or f.use_synth:
+        raise ValueError("--pascal_sym is its own augmentation (the roll): pass --no-use_warp --no-use_synth")
+    if not d.synth_pack_dir:
+        raise ValueError("--pascal_sym reads the real photographs from the pack: pass --synth_pack_dir "
+                         "(Kaggle dataset syfry5suvzovvakmuj/pascal3d-synth-pack)")
+    classes = np.load(os.path.join(d.synth_pack_dir, "real", "real_train.idx.npy"))["cls"]
+    train, heldout = split_indices(classes, d.pascal_train_fraction, d.pascal_split_seed)
+    if d.pascal_train_fraction == 0.1 and d.pascal_split_seed == 0:
+        saved, n_total = load_split()
+        if n_total == len(classes) and not np.array_equal(saved, train):
+            raise RuntimeError(f"the 10 % split drawn here differs from the committed one ({SPLIT_FILE}): the pack "
+                               "or numpy's generator changed, and runs would no longer share their training images")
+    return train, heldout
+
+
+def sym_datasets(cfg):
+    """(training set, monitor set) of a --pascal_sym run. The monitor set is part B alone (PASCAL3D+ val), in the
+    arm's own mode; the whole validation set is scored once, at the end (sym_final_loaders)."""
+    d = cfg.data
+    train, _ = _split(cfg)
+    roll, aperture = d.pascal_roll == "uniform", d.pascal_aperture == "disc"
+    train_set = PascalSymTrain(d.synth_pack_dir, train, roll, d.pascal_views_per_epoch, aperture=aperture)
+    monitor = PascalSymVal(None, None, val_root(cfg), roll, aperture=aperture)
+    print(f"pascal_sym: {len(train)} training photographs ({d.pascal_views_per_epoch} views per epoch, "
+          f"roll {d.pascal_roll}, aperture {d.pascal_aperture}), monitor {len(monitor)}", flush=True)
+    return train_set, monitor
+
+
+def sym_final_loaders(cfg) -> dict:
+    """{"upright": loader, "roll": loader} over the whole validation set (held-out 90 % of the pack + PASCAL3D+ val),
+    whatever the arm the model was trained in. Under DDP each rank gets a strided shard, as create_dataloaders does.
+
+    POSE3D_SYM_EVAL_LIMIT=n keeps the first n samples of each part: smoke runs only."""
+    from torch.utils.data import DataLoader, Subset
+
+    from pose3d.datasets.pascal import _num_workers
+
+    d = cfg.data
+    _, heldout = _split(cfg)
+    limit = int(os.environ.get("POSE3D_SYM_EVAL_LIMIT", "0") or 0)
+    loaders = {}
+    for name, roll in (("upright", False), ("roll", True)):
+        ds = PascalSymVal(d.synth_pack_dir, heldout, val_root(cfg), roll, aperture=d.pascal_aperture == "disc")
+        if limit > 0:
+            n_a = len(ds.heldout)
+            keep = list(range(min(limit, n_a))) + list(range(n_a, n_a + min(limit, ds.n_b)))
+            print(f"WARNING: POSE3D_SYM_EVAL_LIMIT={limit}: scoring {len(keep)} of {len(ds)} validation images "
+                  f"({name})", flush=True)
+            ds = Subset(ds, keep)
+        if cfg.world_size > 1:
+            ds = Subset(ds, range(cfg.rank, len(ds), cfg.world_size))
+        loaders[name] = DataLoader(ds, batch_size=cfg.per_gpu_batch_size, num_workers=_num_workers(cfg),
+                                   pin_memory=True, shuffle=False)
+    return loaders
 
 
 if __name__ == "__main__":
