@@ -5,6 +5,7 @@ import time
 
 import numpy as np
 import os
+from pathlib import Path
 
 import torch
 from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
@@ -168,6 +169,20 @@ def log_viz(model, val_loader, run, cfg, final=False, commit=False):
         print(f"Visualization logging skipped: {type(e).__name__}: {e}")
 
 
+def save_epoch_checkpoint(model, optimizer, scheduler, ema, cfg, next_epoch: int, directory: Path) -> Path:
+    """Write <directory>/<run_name>.latest.pth through a .partial file, so a crash never leaves a torn checkpoint."""
+    checkpoint = dict(model=model.state_dict(), optimizer=optimizer.state_dict(),
+                      scheduler=scheduler.state_dict(), config=cfg.to_dict(), next_epoch=next_epoch,
+                      torch_rng=torch.get_rng_state(), cuda_rng=torch.cuda.get_rng_state_all())
+    if ema is not None:
+        checkpoint["ema"] = ema.state_dict()
+    target = Path(directory) / (cfg.run.run_name + ".latest.pth")
+    temporary = target.with_suffix(".partial")
+    torch.save(checkpoint, temporary)
+    os.replace(temporary, target)
+    return target
+
+
 def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run, cfg):
     """Train, then score; returns the model that was evaluated (the EMA copy with --ema)."""
     n_epochs = cfg.train.n_epochs
@@ -188,6 +203,11 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
                 raise RuntimeError(f"{cfg.run.resume_from} has no EMA state; it cannot resume an --ema run")
             ema.load_state_dict(state["ema"])
         start = int(state["next_epoch"])
+        if cfg.run.epoch_checkpoint and is_main():
+            # Rank 0 goes on with the draws it would have made; without the flag the generators are as before.
+            torch.set_rng_state(state["torch_rng"].cpu())
+            if cfg.device.type == "cuda" and state.get("cuda_rng"):
+                torch.cuda.set_rng_state_all([s.cpu() for s in state["cuda_rng"]])
         print(f"RESUMED from {cfg.run.resume_from} at epoch {start + 1} / {n_epochs}", flush=True)
     end = min(n_epochs, cfg.run.stop_after_epoch) if cfg.run.stop_after_epoch else n_epochs
     session_start, longest_epoch = time.time(), 0.0
@@ -237,18 +257,12 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
             run.log(metrics)
         scheduler.step()
         if is_main() and cfg.flow.gatr_native_stf:
-            import os
-            from pathlib import Path
-            checkpoint = dict(model=model.state_dict(), optimizer=optimizer.state_dict(),
-                              scheduler=scheduler.state_dict(), config=cfg.to_dict(), next_epoch=i+1,
-                              torch_rng=torch.get_rng_state(), cuda_rng=torch.cuda.get_rng_state_all())
-            if ema is not None:
-                checkpoint["ema"] = ema.state_dict()
-            target=Path(os.environ.get('NATIVE_STF_CHECKPOINT_DIR', '/kaggle/working'))/(cfg.run.run_name+'.latest.pth')
-            temporary=target.with_suffix('.partial')
-            torch.save(checkpoint,temporary)
-            os.replace(temporary,target)
-            print(f'NATIVE_STF_CHECKPOINT epoch={i+1} path={target}',flush=True)
+            target = save_epoch_checkpoint(model, optimizer, scheduler, ema, cfg, i + 1,
+                                           Path(os.environ.get("NATIVE_STF_CHECKPOINT_DIR", "/kaggle/working")))
+            print(f"NATIVE_STF_CHECKPOINT epoch={i + 1} path={target}", flush=True)
+        if is_main() and cfg.run.epoch_checkpoint:
+            target = save_epoch_checkpoint(model, optimizer, scheduler, ema, cfg, i + 1, out_dir(cfg))
+            print(f"EPOCH_CHECKPOINT epoch={i + 1} path={target} bytes={target.stat().st_size}", flush=True)
         if is_main():
             print(
                 f"Training on {cfg.device} epoch {i + 1} / {n_epochs}. \n"
