@@ -105,3 +105,12 @@ def test_canary_kernel_mounts_the_dataset(tmp_path):
 def test_canary_needs_a_dataset(tmp_path):
     with pytest.raises(SystemExit):
         _generate(tmp_path, "--kind", "canary")
+
+
+def test_needed_lists_each_model_once():
+    import fetch_highsym_cad as fc
+
+    table = np.zeros(5, dtype=hs.SAMPLE_DTYPE)
+    table["cls"], table["cad"] = [5, 0, 5, 5, 0], [3, 7, 1, 3, 7]
+    assert fc.needed(table) == [("aeroplane", 7), ("car", 1), ("car", 3)]
+    assert fc.remote_path("car", 3) == "PASCAL3D+_release1.1/CAD/car/03.off"
