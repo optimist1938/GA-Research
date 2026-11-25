@@ -90,3 +90,22 @@ def test_the_reader_needs_neither_image2sphere_nor_open3d():
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                        cwd=Path(__file__).parent.parent)
     assert r.returncode == 0, r.stderr[-500:]
+
+
+def test_canary_cell_reads_through_the_repository_reader(root, tmp_path, capsys):
+    """The cell the Kaggle canary runs, executed here on a small dataset in place of the mounted one."""
+    import glob, hashlib, os, shutil  # noqa: E401
+
+    sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+    import make_highsym_kernel as mk
+
+    hb.finish(root, "someone")
+    cell = mk.CANARY.replace("/kaggle/input", str(Path(root).parent)).replace("/kaggle/working", str(tmp_path / "work"))
+    scope = dict(sys=sys, glob=glob, hashlib=hashlib, os=os, shutil=shutil, np=np, P=str(Path(__file__).parent.parent))
+    exec(compile(cell, "canary", "exec"), scope)
+    sha = hashlib.sha256((Path(root) / "index.npy").read_bytes()).hexdigest()
+    assert f"HS_CANARY OK n=30 sha={sha[:16]}" in capsys.readouterr().out
+    blob = Path(root) / "images.bin"
+    blob.write_bytes(blob.read_bytes()[:-1] + b"\x00")                  # the upload damaged a file
+    with pytest.raises(AssertionError, match="images.bin"):
+        exec(compile(cell, "canary", "exec"), scope)

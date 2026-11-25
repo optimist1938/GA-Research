@@ -34,6 +34,11 @@ INDEX_DTYPE = np.dtype([('off', '<u8'), ('len', '<u4'), ('cls', 'u1'), ('cad', '
 # The symmetrised PASCAL3D+ study: objects per split and the 10 % of the training objects, per class.
 FULL_OBJECTS = (18371, 1309)
 TRAIN10_PER_CLASS = (199, 88, 204, 137, 115, 544, 104, 73, 69, 61, 112, 131)
+# Geometry checks. A model vertex must project into the picture of the model (any pixel above 0) grown by VERTEX_GROW
+# pixels, for VERTEX_SHARE of the vertices: parts thinner than the ray grid (bicycle spokes) leave no pixel of their
+# own. A stored picture and the render of its label differ by JPEG only: mean absolute difference up to 0.4 grey
+# levels on the real models, while a label 1 degree off gives 0.5 - 4.
+VERTEX_GROW, VERTEX_SHARE, RERENDER_DIFF = 2, 0.99, 0.8
 
 
 # ---- rotations ------------------------------------------------------------------------------------------------------
@@ -142,6 +147,66 @@ def decode(raw: bytes) -> np.ndarray:
     return cv2.imdecode(np.frombuffer(raw, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
 
 
+def _sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 24), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def versions() -> dict:
+    """The libraries the pixels depend on."""
+    import open3d
+    import scipy
+
+    return dict(open3d=open3d.__version__, opencv=cv2.__version__, numpy=np.__version__, scipy=scipy.__version__)
+
+
+def signature(rows: np.ndarray, cad_dir: str) -> dict:
+    """Everything besides the rows that decides the bytes of a shard: constants, libraries, the model files."""
+    from pose3d.tools.high_sym import render
+
+    models = {}
+    for cls, cad in sorted({(int(c), int(k)) for c, k in zip(rows["cls"], rows["cad"])}):
+        path = model_path(cad_dir, cls, cad)
+        models[f"{ps.CLASS_NAMES[cls]}/{cad:02d}"] = _sha256(path) if os.path.exists(path) else "missing"
+    return dict(seed_prefix=SEED_PREFIX, size=SIZE, jpeg_quality=JPEG_QUALITY, n_uniform=N_UNIFORM,
+                render=dict(focal_share=render.FOCAL_SHARE, distance=render.DISTANCE, ambient=render.AMBIENT,
+                            supersampling=render.SUPERSAMPLING), versions=versions(), models=models)
+
+
+def _differences(old: dict, new: dict, prefix: str = "") -> list[str]:
+    keys = sorted(set(old) | set(new))
+    out = []
+    for key in keys:
+        a, b = old.get(key), new.get(key)
+        if isinstance(a, dict) and isinstance(b, dict):
+            out += _differences(a, b, f"{prefix}{key}/")
+        elif a != b:
+            out.append(f"{prefix}{key}")
+    return out
+
+
+def _claim_shards(shard_dir: str, rows: np.ndarray, cad_dir: str) -> None:
+    """Shards are reused only when they were rendered from the same inputs: the signature beside them says so."""
+    path, current = os.path.join(shard_dir, "signature.json"), signature(rows, cad_dir)
+    if os.path.exists(path):
+        with open(path) as f:
+            saved = json.load(f)
+        changed = _differences(saved, current)
+        if changed:
+            raise RuntimeError(f"the shards in {shard_dir} were rendered from other inputs (differs: "
+                               f"{', '.join(changed[:8])}); remove that directory to render again")
+        return
+    if any(name.endswith(".npy") for name in os.listdir(shard_dir)):
+        raise RuntimeError(f"the shards in {shard_dir} have no signature.json, so what they were rendered from is "
+                           f"unknown; remove that directory to render again")
+    with open(path + ".tmp", "w") as f:
+        json.dump(current, f, indent=1)
+    os.replace(path + ".tmp", path)
+
+
 def _render_shard(rows: np.ndarray, models: _Models, stem: str) -> None:
     """Render `rows` into <stem>.bin and <stem>.npy (offsets within the shard); the .npy appears last."""
     rows = rows.copy()
@@ -168,13 +233,15 @@ def build(samples: np.ndarray, train10: np.ndarray, cad_dir: str, out_dir: str, 
     """Render every row (the first `limit` when given) and write <out_dir>/dataset/index.npy + images.bin.
 
     Rows are rendered in shards of `shard_rows` under <out_dir>/shards; a shard that is complete is not rendered
-    again, so an interrupted build continues where it stopped and ends with the same bytes."""
+    again, so an interrupted build continues where it stopped and ends with the same bytes. Shards rendered from
+    other model files, constants or library versions (shards/signature.json) are refused."""
     rows = plan_rows(samples, train10)
-    if limit:
-        rows = rows[:limit]
     shard_dir, dataset = os.path.join(out_dir, "shards"), os.path.join(out_dir, "dataset")
     os.makedirs(shard_dir, exist_ok=True)
     os.makedirs(dataset, exist_ok=True)
+    _claim_shards(shard_dir, rows, cad_dir)                 # the models of every row, whatever the limit
+    if limit:
+        rows = rows[:limit]
     models, stems, t0, done = _Models(cad_dir), [], time.time(), 0
     for start in range(0, len(rows), shard_rows):
         part = rows[start:start + shard_rows]
@@ -219,12 +286,14 @@ def _uniformity(rots: np.ndarray) -> tuple[float, float]:
     return float(stats.kstest(angle, haar_angle_cdf).pvalue), float(np.linalg.norm(rots.mean(axis=0)))
 
 
-def checks(dataset_dir: str, samples: np.ndarray, cad_dir: str, n_geometry: int = 500, full: bool = False,
-           seed: int = 0) -> dict:
+def checks(dataset_dir: str, samples: np.ndarray, train10: np.ndarray, cad_dir: str, n_geometry: int = 500,
+           full: bool = False, seed: int = 0) -> dict:
     """Every check of the design before upload; AssertionError naming the check that fails, else the numbers.
 
-    samples: the aligned table the dataset was built from. full: also require the sizes of the whole dataset
-    (18,371 + 1,309 objects, the 1,837 objects of the 10 % split) and the absolute uniformity thresholds."""
+    samples, train10: the aligned table and the flags the dataset was built from. full: also require the sizes of
+    the whole dataset (18,371 + 1,309 objects, the 1,837 objects of the 10 % split) and the absolute uniformity
+    thresholds. Geometry is checked on `n_geometry` random rows plus one row per model and variant; those last are
+    also rendered again and compared with the stored picture, upright and after a camera roll of 90 degrees."""
     from pose3d.tools.high_sym.render import project
 
     index = np.load(os.path.join(dataset_dir, "index.npy"))
@@ -240,8 +309,10 @@ def checks(dataset_dir: str, samples: np.ndarray, cad_dir: str, n_geometry: int 
             mine = index[(index["split"] == split) & (index["cls"] == cls)]
             _need((mine["variant"] == 0).sum() == objects and (mine["variant"] == 1).sum() == N_UNIFORM * objects,
                   "rows per split, class and variant", f"split {split}, {ps.CLASS_NAMES[cls]}")
-    objects10 = index[(index["variant"] == 0) & index["train10"]]
+    _need(np.array_equal(index["train10"], np.repeat(np.asarray(train10, dtype=bool), per_object)),
+          "train10 marks exactly the objects of the split, in every view")
     _need(not index["train10"][index["split"] == 1].any(), "train10 only marks training objects")
+    objects10 = index[(index["variant"] == 0) & index["train10"]]
     report.update(objects_train=int((samples["split"] == 0).sum()), objects_val=int((samples["split"] == 1).sum()),
                   objects_train10=len(objects10),
                   train10_per_class=np.bincount(objects10["cls"].astype(int), minlength=12).tolist())
@@ -266,7 +337,7 @@ def checks(dataset_dir: str, samples: np.ndarray, cad_dir: str, n_geometry: int 
     rot = index["rot"].astype(np.float64)
     _need(np.abs(rot @ rot.transpose(0, 2, 1) - np.eye(3)).max() < 1e-4 and np.abs(np.linalg.det(rot) - 1).max() < 1e-4,
           "every label is a rotation")
-    planned = plan_rows(samples, index["train10"][::per_object])
+    planned = plan_rows(samples, train10)
     for field in ("cls", "cad", "split", "variant", "view", "src", "name"):
         _need(np.array_equal(index[field], planned[field]), f"column {field} follows the sample table")
     orig = index["variant"] == 0
@@ -287,37 +358,54 @@ def checks(dataset_dir: str, samples: np.ndarray, cad_dir: str, n_geometry: int 
 
     # geometry: the picture shows the model in the pose of its label
     rng = np.random.default_rng(seed)
-    chosen = np.sort(rng.choice(len(index), size=min(n_geometry, len(index)), replace=False))
+    random_rows = rng.choice(len(index), size=min(n_geometry, len(index)), replace=False)
+    groups = index["cls"].astype(np.int64) * 1000 + index["cad"].astype(np.int64) * 10 + index["variant"]
+    exact = set(np.unique(groups, return_index=True)[1].tolist())       # one row per model and variant
+    chosen = sorted(set(random_rows.tolist()) | exact)
     yy, xx = np.mgrid[:SIZE, :SIZE]
     outside = np.hypot(xx + 0.5 - SIZE / 2, yy + 0.5 - SIZE / 2) > SIZE / 2
-    inside_share, render_diff, roll_diff = [], [], []
+    inside_share, render_diff, roll_diff, failed = [], [], [], {}
+
+    def fail(name, row, value):
+        failed.setdefault(name, []).append((int(row), float(value)))
+
     with open(os.path.join(dataset_dir, "images.bin"), "rb") as f:
-        for n, i in enumerate(chosen):
+        for i in chosen:
             row = index[i]
             f.seek(int(row["off"]))
             img = decode(f.read(int(row["len"])))
-            _need(img is not None and img.shape == (SIZE, SIZE), "every image decodes to 224 x 224", f"row {i}")
-            _need(img[outside].max() <= 8, "the model stays inside the inscribed circle", f"row {i}")
+            if img is None or img.shape != (SIZE, SIZE):
+                fail("every image decodes to 224 x 224", i, 0)
+                continue
+            if img[outside].max() > 8:
+                fail("the model stays inside the inscribed circle", i, img[outside].max())
             verts, _ = models.mesh(row["cls"], row["cad"])
             centre, radius = bounding_sphere(verts)
             uv = np.clip(np.floor(project(verts, centre, radius, row["rot"].astype(np.float64), SIZE)).astype(int),
                          0, SIZE - 1)
-            grown = cv2.dilate((img > 8).astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+            grown = cv2.dilate((img > 0).astype(np.uint8), np.ones((2 * VERTEX_GROW + 1,) * 2, np.uint8)).astype(bool)
             inside_share.append(float(grown[uv[:, 1], uv[:, 0]].mean()))
-            _need(inside_share[-1] >= 0.99, "projected vertices fall in the picture of the model",
-                  f"row {i}: {inside_share[-1]:.4f}")
-            if n < 40:                                                    # re-rendering is the slow part
+            if inside_share[-1] < VERTEX_SHARE:
+                fail("projected vertices fall in the picture of the model", i, inside_share[-1])
+            if i in exact:
                 scene = models.scene(row["cls"], row["cad"])
                 again = scene.render(row["rot"].astype(np.float64), SIZE).astype(int)
                 render_diff.append(float(np.abs(again - img).mean()))
-                _need(render_diff[-1] < 1.5, "the image is the render of its label", f"row {i}: {render_diff[-1]:.2f}")
+                if render_diff[-1] >= RERENDER_DIFF:
+                    fail("the image is the render of its label", i, render_diff[-1])
                 rolled = scene.render(ps.roll_matrix(np.pi / 2) @ row["rot"].astype(np.float64), SIZE).astype(int)
                 roll_diff.append(float(np.abs(rolled - np.rot90(img, 1)).mean()))
-                _need(roll_diff[-1] < 1.5, "a camera roll of 90 degrees turns the picture by 90 degrees",
-                      f"row {i}: {roll_diff[-1]:.2f}")
-    report.update(geometry_rows=len(chosen), vertices_in_mask_min=min(inside_share),
-                  vertices_in_mask_mean=float(np.mean(inside_share)), render_mean_abs_diff_max=max(render_diff),
-                  roll90_mean_abs_diff_max=max(roll_diff))
+                if roll_diff[-1] >= RERENDER_DIFF:
+                    fail("a camera roll of 90 degrees turns the picture by 90 degrees", i, roll_diff[-1])
+    report.update(geometry_rows=len(chosen), rerendered_rows=len(render_diff),
+                  vertices_in_mask_min=min(inside_share, default=0.0),
+                  vertices_in_mask_mean=float(np.mean(inside_share)) if inside_share else 0.0,
+                  render_mean_abs_diff_max=max(render_diff, default=0.0),
+                  roll90_mean_abs_diff_max=max(roll_diff, default=0.0))
+    if failed:
+        lines = [f"{name}: {len(rows)} rows, e.g. " + ", ".join(f"row {r} ({v:.4g})" for r, v in rows[:10])
+                 for name, rows in failed.items()]
+        raise AssertionError("check failed: " + "; ".join(lines))
     return report
 
 
@@ -402,8 +490,9 @@ In the GA-Research repository: `pose3d.datasets.pascal_highsym.HighSymPascal(roo
 * Some models have symmetries of their own (a bottle about its axis, a table under a half turn). Their label is
   ambiguous and the error of any estimator is bounded from below; the dataset has no symmetry-aware metric.
 * Few shapes per class (4 to 10), and the same model appears in the training and the validation part.
-* Rotations are seeded by class, photograph name and view (`{seed_prefix}/<class>/<name>/<k>`), so the dataset can
-  be rebuilt bit for bit from the PASCAL3D+ release.
+* Rotations are seeded by class, photograph name and view (`{seed_prefix}/<class>/<name>/<k>`), so the labels can
+  be drawn again from the PASCAL3D+ release. The pixels also depend on the libraries that drew them: Open3D
+  {open3d} (Embree ray casting), OpenCV {opencv} (JPEG), NumPy {numpy}, SciPy {scipy}.
 * The CAD models come from PASCAL3D+ and are under the terms of that dataset.
 """
 
@@ -417,7 +506,7 @@ def finish(dataset_dir: str, owner: str) -> None:
     text = README.format(n_train=int((objects["split"] == 0).sum()), n_val=int((objects["split"] == 1).sum()),
                          rows=len(index), n_uniform=N_UNIFORM, n_train10=int(objects["train10"].sum()),
                          quality=JPEG_QUALITY, focal=focal(SIZE), classes=", ".join(ps.CLASS_NAMES),
-                         last_view=N_UNIFORM - 1, seed_prefix=SEED_PREFIX)
+                         last_view=N_UNIFORM - 1, seed_prefix=SEED_PREFIX, **versions())
     with open(os.path.join(dataset_dir, "README.md"), "w") as f:
         f.write(text)
     with open(os.path.join(dataset_dir, "dataset-metadata.json"), "w") as f:
@@ -429,11 +518,7 @@ def finish(dataset_dir: str, owner: str) -> None:
             relative = os.path.relpath(path, dataset_dir)
             if relative in ("SHA256.txt", "dataset-metadata.json") or name.endswith(".tmp"):
                 continue
-            digest = hashlib.sha256()
-            with open(path, "rb") as f:
-                for block in iter(lambda: f.read(1 << 24), b""):
-                    digest.update(block)
-            lines.append(f"{digest.hexdigest()}  {relative}")
+            lines.append(f"{_sha256(path)}  {relative}")
     with open(os.path.join(dataset_dir, "SHA256.txt"), "w") as f:
         f.write("\n".join(lines) + "\n")
 
@@ -454,7 +539,7 @@ def main(argv=None):
     print(f"BUILD {time.time() - t0:.0f}s -> {dataset}", flush=True)
     if a.limit:
         return
-    report = checks(dataset, samples, a.cad, full=True)
+    report = checks(dataset, samples, train10, a.cad, full=True)
     print("CHECKS", json.dumps(report), flush=True)
     previews(dataset)
     finish(dataset, a.owner)

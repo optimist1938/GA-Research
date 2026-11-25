@@ -150,30 +150,114 @@ def test_build_fails_on_a_missing_model(tmp_path, cad):
         hb.build(samples, flags(samples), cad, str(tmp_path / "out"))
 
 
-def test_checks_pass_on_a_fresh_build_and_catch_a_corrupted_label(tmp_path, cad):
+def rewrite_images(directory, replace):
+    """Put other bytes in place of some images (row number -> JPEG bytes) and rebuild the offsets."""
+    index, blob = read_dataset(directory)
+    parts = [replace.get(i, blob[int(r["off"]):int(r["off"]) + int(r["len"])]) for i, r in enumerate(index)]
+    index["len"] = [len(part) for part in parts]
+    index["off"] = np.concatenate([[0], np.cumsum(index["len"].astype(np.int64))[:-1]])
+    (Path(directory) / "images.bin").write_bytes(b"".join(parts))
+    np.save(Path(directory) / "index.npy", index)
+    return index, parts
+
+
+@pytest.fixture
+def built(tmp_path, cad):
     pytest.importorskip("open3d")
     samples = make_samples()
-    out = hb.build(samples, flags(samples), cad, str(tmp_path / "out"))
-    report = hb.checks(out, samples, cad, n_geometry=30)
+    return hb.build(samples, flags(samples), cad, str(tmp_path / "out")), samples, cad
+
+
+def test_checks_pass_on_a_fresh_build_and_catch_a_corrupted_label(built):
+    out, samples, cad = built
+    report = hb.checks(out, samples, flags(samples), cad, n_geometry=30)
     assert report["rows"] == 30 and report["geometry_rows"] == 30 and report["vertices_in_mask_min"] >= 0.99
+    assert report["render_mean_abs_diff_max"] < 0.8 and report["roll90_mean_abs_diff_max"] < 0.8
     index = np.load(Path(out) / "index.npy")
     index["rot"][5] = index["rot"][5] @ ps.roll_matrix(0.3).astype(np.float32)           # an orig row
     np.save(Path(out) / "index.npy", index)
-    with pytest.raises(AssertionError, match="orig"):
-        hb.checks(out, samples, cad, n_geometry=30)
+    with pytest.raises(AssertionError, match="orig labels"):
+        hb.checks(out, samples, flags(samples), cad, n_geometry=30)
 
 
-def test_checks_catch_an_image_that_does_not_show_its_label(tmp_path, cad):
+def test_checks_compare_every_train10_flag_with_the_split(built):
+    out, samples, cad = built
+    index = np.load(Path(out) / "index.npy")
+    index["train10"][0:5], index["train10"][5:10] = False, True      # the same number of objects, other objects
+    np.save(Path(out) / "index.npy", index)
+    with pytest.raises(AssertionError, match="train10"):
+        hb.checks(out, samples, flags(samples), cad, n_geometry=30)
+    index["train10"][0:5], index["train10"][5:10] = True, False
+    index["train10"][7] = True                                        # one view of an object outside the split
+    np.save(Path(out) / "index.npy", index)
+    with pytest.raises(AssertionError, match="train10"):
+        hb.checks(out, samples, flags(samples), cad, n_geometry=30)
+
+
+def test_checks_catch_images_exchanged_between_two_views(built):
+    out, samples, cad = built
+    index, parts = rewrite_images(out, {})
+    rewrite_images(out, {21: parts[23], 23: parts[21]})               # two uniform views of one validation object
+    with pytest.raises(AssertionError, match=r"(projected vertices|render of its label).*row"):
+        hb.checks(out, samples, flags(samples), cad, n_geometry=30)
+
+
+def test_checks_rerender_every_model_in_both_variants(built):
+    """The exact comparison of an image with the render of its label must reach the last model, not only the first
+    rows: a picture 5 degrees off its label still covers the projected vertices."""
+    from pose3d.tools.high_sym.mesh import read_off
+    from pose3d.tools.high_sym.render import Scene
+
+    out, samples, cad = built
+    report = hb.checks(out, samples, flags(samples), cad, n_geometry=5)
+    assert report["rerendered_rows"] == 4                             # 2 models x (orig, uniform)
+    index = np.load(Path(out) / "index.npy")
+    car = Scene(*read_off(hb.model_path(cad, 5, 2)))
+    first_car_uniform = int(np.flatnonzero((index["cls"] == 5) & (index["variant"] == 1))[0])
+    off = ps.roll_matrix(np.deg2rad(5)) @ index["rot"][first_car_uniform].astype(np.float64)
+    rewrite_images(out, {first_car_uniform: hb.encode(car.render(off))})
+    with pytest.raises(AssertionError, match="render of its label"):
+        hb.checks(out, samples, flags(samples), cad, n_geometry=5)
+
+
+def test_checks_name_every_failing_row(built):
+    out, samples, cad = built
+    index, parts = rewrite_images(out, {})
+    black = hb.encode(np.zeros((224, 224), np.uint8))
+    rewrite_images(out, {3: black, 17: black})
+    with pytest.raises(AssertionError, match=r"2 rows.*\b3\b.*\b17\b"):
+        hb.checks(out, samples, flags(samples), cad, n_geometry=30)
+
+
+def test_shards_of_other_inputs_are_refused(tmp_path, cad):
     pytest.importorskip("open3d")
     samples = make_samples()
-    out = hb.build(samples, flags(samples), cad, str(tmp_path / "out"))
-    index = np.load(Path(out) / "index.npy")
-    a, b = 1, 2                                                           # two uniform views of one object, swapped
-    off, length = index["off"].copy(), index["len"].copy()
-    index["off"][a], index["len"][a], index["off"][b], index["len"][b] = off[b], length[b], off[a], length[a]
-    np.save(Path(out) / "index.npy", index)
-    with pytest.raises(AssertionError):
-        hb.checks(out, samples, cad, n_geometry=30)
+    hb.build(samples, flags(samples), cad, str(tmp_path / "out"), shard_rows=7)
+    model = Path(cad) / "CAD" / "car" / "02.off"
+    Path(ellipsoid_off(tmp_path, axes=(0.5, 0.5, 1.5), name="changed.off")).rename(model)   # the model was replaced
+    with pytest.raises(RuntimeError, match=r"shards.*car/02"):
+        hb.build(samples, flags(samples), cad, str(tmp_path / "out"), shard_rows=7)
+
+
+def test_shards_without_a_signature_are_refused(tmp_path, cad):
+    pytest.importorskip("open3d")
+    samples = make_samples()
+    hb.build(samples, flags(samples), cad, str(tmp_path / "out"), shard_rows=7)
+    (tmp_path / "out" / "shards" / "signature.json").unlink()
+    with pytest.raises(RuntimeError, match="signature"):
+        hb.build(samples, flags(samples), cad, str(tmp_path / "out"), shard_rows=7)
+
+
+def test_a_shard_whose_rows_changed_is_rendered_again(tmp_path, cad):
+    pytest.importorskip("open3d")
+    samples = make_samples()
+    hb.build(samples, flags(samples), cad, str(tmp_path / "out"), shard_rows=7)
+    renamed = samples.copy()
+    renamed["name"][1] = b"another.jpg"                               # other seeds for the uniform views of object 1
+    again = hb.build(renamed, flags(samples), cad, str(tmp_path / "out"), shard_rows=7)
+    fresh = hb.build(renamed, flags(samples), cad, str(tmp_path / "fresh"), shard_rows=7)
+    for name in ("index.npy", "images.bin"):
+        assert (Path(again) / name).read_bytes() == (Path(fresh) / name).read_bytes(), name
 
 
 def test_previews_and_finish(tmp_path, cad):
@@ -194,5 +278,6 @@ def test_previews_and_finish(tmp_path, cad):
     for name, digest in listed.items():
         assert hashlib.sha256((out / name).read_bytes()).hexdigest() == digest
     readme = (out / "README.md").read_text()
-    for word in ("index.npy", "images.bin", "uniform", "orig", "train10", "symmetr", "79"):
+    for word in ("index.npy", "images.bin", "uniform", "orig", "train10", "symmetr", "79", "Open3D", "OpenCV"):
         assert word in readme
+    assert "bit for bit" not in readme                                # pixels depend on the libraries that drew them

@@ -59,7 +59,7 @@ for split in ('train', 'val'):
     for variant in ('orig', 'uniform'):
         ds = HighSymPascal(ROOT, split, variant)
         n += len(ds)
-        for i in rng.choice(len(ds), 25, replace=False):
+        for i in rng.choice(len(ds), min(25, len(ds)), replace=False):
             item = ds[int(i)]
             rot = item['rot'].double().numpy()
             assert tuple(item['img'].shape) == (3, 224, 224) and float(item['img'].max()) > 0.2, (split, variant, int(i))

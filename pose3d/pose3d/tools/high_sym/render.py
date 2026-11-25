@@ -17,6 +17,7 @@ from pose3d.tools.high_sym.mesh import bounding_sphere
 FOCAL_SHARE = 0.9       # the bounding sphere's silhouette, as a share of the half width of the frame
 DISTANCE = 4.0          # camera to the centre of the sphere, in radii
 AMBIENT = 0.25          # brightness = AMBIENT + (1 - AMBIENT) |n . v|
+SUPERSAMPLING = 3       # rays per pixel, along each axis
 
 
 def focal(size: int) -> float:
@@ -72,7 +73,7 @@ class Scene:
         shade[where] = np.where(np.isfinite(cos), cos, 0.0)             # a face without a normal: ambient only
         return hit, shade
 
-    def render(self, R: np.ndarray, size: int = 224, ss: int = 3) -> np.ndarray:
+    def render(self, R: np.ndarray, size: int = 224, ss: int = SUPERSAMPLING) -> np.ndarray:
         """uint8 size x size: 0 off the model, AMBIENT + (1 - AMBIENT) |n . v| on it, `ss` x `ss` rays per pixel."""
         hit, cos = self._cast(R, size, ss)
         value = np.where(hit, AMBIENT + (1 - AMBIENT) * cos, 0.0)
