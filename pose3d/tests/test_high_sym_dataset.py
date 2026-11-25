@@ -109,3 +109,9 @@ def test_canary_cell_reads_through_the_repository_reader(root, tmp_path, capsys)
     blob.write_bytes(blob.read_bytes()[:-1] + b"\x00")                  # the upload damaged a file
     with pytest.raises(AssertionError, match="images.bin"):
         exec(compile(cell, "canary", "exec"), scope)
+
+
+def test_item_carries_the_variant(root):
+    for variant, code in (("orig", 0), ("uniform", 1)):
+        v = HighSymPascal(root, "train", variant)[0]["variant"]
+        assert v.dtype == torch.long and v.shape == () and int(v) == code

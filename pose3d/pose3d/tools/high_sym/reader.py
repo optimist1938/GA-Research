@@ -24,7 +24,8 @@ class HighSymPascal(Dataset):
     False = the rest (the held-out 90 % of the training objects; every validation object).
 
     Items: img float32 3x224x224 in 0..1 (the grey render on three channels, the format of the study's crops),
-    rot float32 3x3, cls long (1,), src long (the object's number within its split), view long."""
+    rot float32 3x3, cls long (1,), src long (the object's number within its split), view long,
+    variant long (0: orig, 1: uniform; index in VARIANTS)."""
 
     def __init__(self, root: str, split: str, variant: str, train10: bool | None = None):
         if split not in SPLITS:
@@ -36,6 +37,7 @@ class HighSymPascal(Dataset):
         if train10 is not None:
             keep &= index["train10"] == bool(train10)
         self.rows = index[keep]
+        self.variant_id = VARIANTS.index(variant)
         self.path = os.path.join(root, "images.bin")
         self._blob = None                                   # opened in the process that reads (DataLoader workers)
         self.num_classes, self.class_names = len(CLASS_NAMES), CLASS_NAMES
@@ -55,7 +57,8 @@ class HighSymPascal(Dataset):
         return dict(img=img, rot=torch.from_numpy(row["rot"].copy()),
                     cls=torch.tensor((int(row["cls"]),), dtype=torch.long),
                     src=torch.tensor(int(row["src"]), dtype=torch.long),
-                    view=torch.tensor(int(row["view"]), dtype=torch.long))
+                    view=torch.tensor(int(row["view"]), dtype=torch.long),
+                    variant=torch.tensor(self.variant_id, dtype=torch.long))
 
     def __getstate__(self):
         state = self.__dict__.copy()

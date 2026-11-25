@@ -85,7 +85,9 @@ class RunConfig:
     # (datasets/modelnet_points.py); needs cond_tokens=points / pointsphere, or --model dit_flow.
     # symsol_points: SYMSOL I's five shapes as point clouds, generated (datasets/symsol_points.py); uses
     # symsol_train_views / symsol_test_views per shape and points_n.
-    dataset: Literal["pascal", "dummynet", "modelnet10", "symsol", "modelnet10_points", "symsol_points"] = "pascal"
+    # pascal_highsym: the high-symmetry PASCAL3D+ (tools/high_sym, datasets/pascal_highsym.py), read from highsym_dir.
+    dataset: Literal["pascal", "dummynet", "modelnet10", "symsol", "modelnet10_points", "symsol_points",
+                     "pascal_highsym"] = "pascal"
     platform: Literal["kaggle", "colab"] = "kaggle"
     run_name: Optional[str] = None
     path_to_checkpoint: Optional[str] = None   # evaluate this checkpoint before training
@@ -95,6 +97,14 @@ class RunConfig:
     # Continue an interrupted run from its per-epoch checkpoint (<run_name>.latest.pth: model, optimizer, scheduler,
     # EMA and the next epoch): training resumes at that epoch with the same schedule.
     resume_from: Optional[str] = None
+    # Save the per-epoch checkpoint (<run_name>.latest.pth) after every epoch, not only when a session ends. Needs --run_name.
+    epoch_checkpoint: bool = False
+    # Log the mean time of the data wait, the forward/backward and the optimizer step every this many steps. 0: off.
+    step_timing: int = 0
+    # Benchmark mode: train this many steps, report the timings and exit. 0: off.
+    bench_steps: int = 0
+    # Benchmark mode: images of the evaluation timed after the benchmark steps. 0: not timed.
+    bench_eval_images: int = 0
     # End this session after this epoch (a planned segment of a run longer than one Kaggle session), saving the
     # per-epoch checkpoint; the next session continues with --resume_from. 0: train to n_epochs.
     stop_after_epoch: int = 0
@@ -252,6 +262,12 @@ class DataConfig:
     # Draw synthetic images with the pack's importance weights (restores the PASCAL3D+ viewpoint
     # distribution after the ShapeNet-v2 azimuth relabel). Off: uniform draws, as Image2Sphere.
     synth_pack_weights: bool = False
+    # --dataset pascal_highsym: the directory built by tools/high_sym (index.npy + images.bin).
+    highsym_dir: Optional[str] = None
+    # "gpu": decode the images once and keep them on the GPU as uint8 instead of decoding per access.
+    highsym_preload: Literal["none", "gpu"] = "none"
+    # Reuse the decoded images of highsym_preload between sessions: read from / write to this directory.
+    highsym_preload_dir: Optional[str] = None
     # The symmetrised PASCAL3D+ study (datasets/pascal_sym.py, docs/superpowers/specs/2026-11-23-pascal-sym-10pct-design.md).
     # pascal_sym: train on a stratified pascal_train_fraction of the real pack (seed pascal_split_seed),
     # pascal_views_per_epoch views per epoch; the rest of the pack plus PASCAL3D+ val is the validation set of the
@@ -542,6 +558,9 @@ class I2SConfig:
     i2s_eval_rec_level: int = 3
     # i2s_real: apply ImageNet normalisation to the [0, 1] inputs.
     i2s_normalize: bool = True
+    # i2s_real: set requires_grad False on the parameters that get no gradient (the unused heads), so DDP does not
+    # need find_unused_parameters. Off: unchanged.
+    i2s_freeze_unused: bool = False
     # wignerd: weights w_l of the frequency-domain MSE (paper eq. 4; the paper does not spell them out).
     # "unit": 1 / (2l+1)^2, so every degree's block of the target has unit squared norm (flat_wigner scales
     # degree l by sqrt(2l+1)); "uniform": all 1, which lets the high degrees dominate.
@@ -812,4 +831,6 @@ def parse_args(argv: Optional[List[str]] = None) -> Config:
         setattr(cfg, name, cls(**values))
     _auto_synth_pack(cfg)
     _auto_pre_cache(cfg)
+    if cfg.run.epoch_checkpoint and not cfg.run.run_name:
+        raise ValueError("--epoch_checkpoint needs --run_name (the checkpoint is <run_name>.latest.pth)")
     return cfg
