@@ -4,7 +4,7 @@
 
 **Goal:** тренер читает high-symmetry-PASCAL3D+, умеет продолжать прогон с поэпоховой контрольной точки и раскладывает время шага, старта и оценки по частям; серия коротких прогонов D0–D3 на Kaggle даёт таблицу «до» и называет причину расхождения прогноза этапа 1.
 
-**Architecture:** новый датасет `pascal_highsym` входит в `create_dataloaders` двумя путями — обычный `DataLoader` и весь набор в uint8 на GPU (`GpuBatches`), с побитово одинаковыми батчами. Замер — модуль `engine/timing.py` (глобальный таймер, ничего не делающий, пока не включён флагом) плюс скрипт `highsym_bench.py`, который гоняет настоящий `python -m pose3d` по списку конфигураций и собирает строки таймеров в `bench.json`. Ядра Kaggle собирает `make_highsym_kernel.py` из частей `make_sym_kernel.py`.
+**Architecture:** новый датасет `pascal_highsym` входит в `create_dataloaders` двумя путями — обычный `DataLoader` и весь набор в uint8 на GPU (`GpuBatches`), с побитово одинаковыми батчами. Замер — модуль `engine/timing.py` (глобальный таймер, ничего не делающий, пока не включён флагом) плюс скрипт `highsym_bench.py`, который гоняет настоящий `python -m pose3d` по списку конфигураций и собирает строки таймеров в `bench.json`. Ядра Kaggle собирает `make_speed_kernel.py` из частей `make_sym_kernel.py`.
 
 **Tech Stack:** Python 3.12, PyTorch 2.10 (DDP, `Module.compile()`), NumPy, OpenCV, pytest, Kaggle API через `gpu_pool/kg.py`.
 
@@ -317,10 +317,10 @@ def test_freeze_unused_leaves_no_parameter_without_a_gradient(model):
 - [ ] **Step 4:** `tests/test_model_speed_flags.py tests/test_wignerd.py tests/test_i2s_symsol.py` — PASS.
 - [ ] **Step 5:** коммит `Image2Sphere trunk: --i2s_freeze_unused freezes the parameter that takes no part in the forward`.
 
-### Task 7: `highsym_bench.py` и `make_highsym_kernel.py`
+### Task 7: `highsym_bench.py` и `make_speed_kernel.py`
 
 **Files:**
-- Create: `scripts/highsym_bench.py`, `scripts/make_highsym_kernel.py`
+- Create: `scripts/highsym_bench.py`, `scripts/make_speed_kernel.py`
 - Test: `tests/test_highsym_bench.py` (новый)
 
 **Interfaces:**
@@ -334,7 +334,7 @@ def test_freeze_unused_leaves_no_parameter_without_a_gradient(model):
     - при `n_gpus == 1` конфигурации `one_gpu` и `no_syncbn` не выдаются.
   - `parse_log(text) -> dict`: `startup`, `epochs` (список строк `STEP_TIMING`), `evals` (список `EVAL_TIMING`), `compiled` (список), `recompiles` (число строк журнала dynamo о перекомпиляции), `hit_recompile_limit` (bool).
   - `main`: `--series`, `--root` (каталог датасета), `--out`, `--steps`, `--images`, `--timing_every` (по умолчанию 10, значение `--step_timing`), `--only <label> ...` (оставить только эти конфигурации), `--extra <флаги>` (дописать к каждой конфигурации; они побеждают рецепт), `--timeout` (1500 с на конфигурацию), `--synthetic` (в конце запустить `scripts/time_models.py` и приложить его строки `TIMING`), `--dry_run` (только напечатать команды). Каждая конфигурация — подпроцесс `python -u -m pose3d --path_to_datasets=/tmp --platform=kaggle --run_name=bench_<label> ...` с окружением ячейки `RUN` из `make_sym_kernel.py` плюс `TORCH_LOGS=recompiles`; лог — в `<out>/bench_<model>_<label>.log`; сбой или тайм-аут записывается (`rc`, `error`) и не останавливает серию. Итог — `<out>/bench.json` (список словарей: `label`, `model`, `flags`, `rc`, `wall_s` и поля `parse_log`) и по строке `BENCH model=.. label=.. step_ms=.. data_ms=.. backbone_ms=.. head_ms=.. backward_ms=.. optim_ms=.. other_ms=.. eval_ms_per_img=.. final_ms_per_img=.. start_s=..` (числа второй эпохи; `eval` — оценка с одной выборкой, `final` — с 32).
-- Produces в `make_highsym_kernel.py`: `main(argv) -> Path` с `--kind canary|bench`, `--series`, `--owner`, `--accel t4x2|l4x4|rtx`, `--out`, `--code git|stub`, а также `--steps`, `--images`, `--timing_every`, `--only`, `--synthetic`, которые передаются в `highsym_bench.py`. `rtx` = `("NvidiaRtxPro6000", ["arc-prize-2026-arc-agi-3"], 1, "RTX")`. Источники: `syfry5suvzovvakmuj/ga-research-offline-deps`, `<owner>/ga-research-offline-deps-native-bottom2`, `<owner>/high-symmetry-pascal3d`. Метаданные — как у `make_sym_kernel` (`is_private: true`, `enable_internet: false`, `docker_image: IMAGE`). Slug: `hsym-canary-<accel>`, `hsym-bench-<series>-<accel>`.
+- Produces в `make_speed_kernel.py`: `main(argv) -> Path` с `--kind canary|bench`, `--series`, `--owner`, `--accel t4x2|l4x4|rtx`, `--out`, `--code git|stub`, а также `--steps`, `--images`, `--timing_every`, `--only`, `--synthetic`, которые передаются в `highsym_bench.py`. `rtx` = `("NvidiaRtxPro6000", ["arc-prize-2026-arc-agi-3"], 1, "RTX")`. Источники: `syfry5suvzovvakmuj/ga-research-offline-deps`, `<owner>/ga-research-offline-deps-native-bottom2`, `<owner>/high-symmetry-pascal3d`. Метаданные — как у `make_sym_kernel` (`is_private: true`, `enable_internet: false`, `docker_image: IMAGE`). Slug: `hsym-canary-<accel>`, `hsym-bench-<series>-<accel>`.
   - `canary` пишет `/kaggle/working/canary.json`: GPU, `nproc`, память, версия torch, найденные веса ResNet-50, каталог датасета и число строк `index.npy` по `split` и `variant` (ожидаются 18 371 / 73 484 / 1 309 / 5 236); отсутствие датасета записывается в отчёт, а не роняет ядро; отсутствие весов роняет его на проверке ячейки `DEPS` с её сообщением — это и есть ответ.
   - `bench` запускает `scripts/highsym_bench.py --series <имя> --root <каталог> --out /kaggle/working`, затем удаляет код и колёса из вывода.
 
@@ -370,7 +370,7 @@ def test_a_failing_config_does_not_stop_the_series(tmp_path, monkeypatch): ...  
 
 @pytest.mark.parametrize("kind,accel", [("canary", "t4x2"), ("canary", "rtx"), ("bench", "t4x2"), ("bench", "l4x4")])
 def test_kernel_is_private_and_offline(tmp_path, kind, accel):
-    out = make_highsym_kernel.main(["--kind", kind, "--series", "d1", "--owner", "saudic", "--accel", accel, "--out", str(tmp_path), "--code", "stub"])
+    out = make_speed_kernel.main(["--kind", kind, "--series", "d1", "--owner", "saudic", "--accel", accel, "--out", str(tmp_path), "--code", "stub"])
     meta = json.loads((out / "kernel-metadata.json").read_text())
     assert meta["is_private"] and not meta["enable_internet"] and meta["docker_image"] == IMAGE
     assert "saudic/high-symmetry-pascal3d" in meta["dataset_sources"] and "saudic/ga-research-offline-deps-native-bottom2" in meta["dataset_sources"]
@@ -398,7 +398,7 @@ def test_kernel_is_private_and_offline(tmp_path, kind, accel):
 
 ### Task 10: D1 и D2 на T4×2
 
-- [ ] **Step 1: D1.** `make_highsym_kernel.py --kind bench --series d1 --accel t4x2 --steps 60 --synthetic` на аккаунте с наибольшим остатком; `kernels push`, дождаться конца, забрать `bench.json`. Проверки: у всех четырёх моделей `rc == 0`; сумма частей шага сходится с `wall_ms` в пределах 10 % (`other_ms / wall_ms <= 0.1`); `plain_ms` и `wall_ms` второй эпохи различаются не больше чем на 3 % — иначе повторить с `--timing_every 25`.
+- [ ] **Step 1: D1.** `make_speed_kernel.py --kind bench --series d1 --accel t4x2 --steps 60 --synthetic` на аккаунте с наибольшим остатком; `kernels push`, дождаться конца, забрать `bench.json`. Проверки: у всех четырёх моделей `rc == 0`; сумма частей шага сходится с `wall_ms` в пределах 10 % (`other_ms / wall_ms <= 0.1`); `plain_ms` и `wall_ms` второй эпохи различаются не больше чем на 3 % — иначе повторить с `--timing_every 25`.
 - [ ] **Step 2: D2.** Четыре ядра `d2-<model>` (`--steps 60` для `gatr_cos`, 150 для остальных), по два одновременно на аккаунт, на разных аккаунтах параллельно. Ядро, не уложившееся в 40 минут, делится по конфигурациям через `--only`.
 - [ ] **Step 3: журнал и таблица.** В `reports/highsym_speed.md` — раздел «T4×2, до»: шаг, изображений в секунду, время эпохи (1 435 шагов), старт, оценка в мс на изображение; разложение шага и оценки; таблица перемен D2 (абсолютное время и разница с `base`); синтетика из того же ядра рядом. Коэффициент списания квоты T4×2 — из журнала.
 - [ ] **Step 4:** коммит `Report: high-symmetry speed, T4 x 2 baseline and ablations`.
