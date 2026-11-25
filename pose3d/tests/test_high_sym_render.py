@@ -87,14 +87,15 @@ def test_object_stays_inside_the_inscribed_circle(scene):
         assert (scene.render(R)[outside] == 0).all()
 
 
-def ellipsoid_off(tmp_path, n_lat=24, n_lon=48):
-    """A closed, smooth, asymmetric mesh: an ellipsoid with half axes 1, 0.6, 0.35 on a latitude-longitude grid."""
+def ellipsoid_off(tmp_path, n_lat=24, n_lon=48, axes=(1.0, 0.6, 0.35), name="ellipsoid.off"):
+    """A closed, smooth, asymmetric mesh: an ellipsoid with the half axes `axes` on a latitude-longitude grid."""
     lat, lon = np.linspace(0, np.pi, n_lat), np.linspace(0, 2 * np.pi, n_lon, endpoint=False)
-    verts = [(np.sin(a) * np.cos(b), 0.6 * np.sin(a) * np.sin(b), 0.35 * np.cos(a)) for a in lat for b in lon]
+    verts = [(axes[0] * np.sin(a) * np.cos(b), axes[1] * np.sin(a) * np.sin(b), axes[2] * np.cos(a))
+             for a in lat for b in lon]
     faces = [(i * n_lon + j, i * n_lon + (j + 1) % n_lon, (i + 1) * n_lon + (j + 1) % n_lon, (i + 1) * n_lon + j)
              for i in range(n_lat - 1) for j in range(n_lon)]
     text = f"OFF\n{len(verts)} {len(faces)} 0\n" + "".join("%.17g %.17g %.17g\n" % v for v in verts)
-    return write_off(tmp_path, text + "".join("4 %d %d %d %d\n" % f for f in faces), "ellipsoid.off")
+    return write_off(tmp_path, text + "".join("4 %d %d %d %d\n" % f for f in faces), name)
 
 
 def test_projected_vertices_fall_in_the_mask(scene, tmp_path):
