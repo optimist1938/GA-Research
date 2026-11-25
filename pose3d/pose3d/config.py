@@ -561,8 +561,8 @@ class I2SConfig:
     i2s_eval_rec_level: int = 3
     # i2s_real: apply ImageNet normalisation to the [0, 1] inputs.
     i2s_normalize: bool = True
-    # i2s_real: set requires_grad False on the parameters that get no gradient (the unused heads), so DDP does not
-    # need find_unused_parameters. Off: unchanged.
+    # i2s_real, wignerd: requires_grad False on net.feature_sphere.bias, the one parameter of the Image2Sphere trunk
+    # that takes no part in the forward, so DDP does not need find_unused_parameters. Off: unchanged.
     i2s_freeze_unused: bool = False
     # wignerd: weights w_l of the frequency-domain MSE (paper eq. 4; the paper does not spell them out).
     # "unit": 1 / (2l+1)^2, so every degree's block of the target has unit squared norm (flat_wigner scales

@@ -1,9 +1,16 @@
 """--torch_compile and the backbone autocast of the non-GATr models (dit_flow, i2s_real, wignerd): same function,
 same state_dict keys, and nothing changes for a recipe that does not pass the flag."""
+import sys
+from pathlib import Path
+
 import pytest
 import torch
 
-from pose3d.config import parse_args
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from sym_recipes import MODEL  # noqa: E402
+
+from pose3d.config import parse_args  # noqa: E402
 from pose3d.models import build_model
 from pose3d.train import make_algebra
 
@@ -112,3 +119,16 @@ def test_bf16_backbone_stays_close_to_fp32(model):
     assert b.dtype == torch.float32
     assert not torch.equal(a, b)                                                     # the autocast is really on
     assert (a - b).norm() / a.norm() < 0.05
+
+
+@pytest.mark.parametrize("model", ["i2s", "wignerd"])
+def test_freeze_unused_leaves_no_parameter_without_a_gradient(model):
+    flags = [*MODEL[model], "--no-torch_compile"]
+    plain, frozen = build(flags), build([*flags, "--i2s_freeze_unused"])
+    rot = torch.linalg.qr(torch.randn(2, 3, 3))[0]
+    rot = rot * torch.linalg.det(rot).view(-1, 1, 1)
+    for m in (plain, frozen):
+        m.compute_loss(torch.rand(2, 3, 224, 224), rot).backward()
+    assert [n for n, p in plain.named_parameters() if p.requires_grad and p.grad is None] == ["net.feature_sphere.bias"]
+    assert [n for n, p in frozen.named_parameters() if p.requires_grad and p.grad is None] == []
+    assert list(plain.state_dict()) == list(frozen.state_dict())

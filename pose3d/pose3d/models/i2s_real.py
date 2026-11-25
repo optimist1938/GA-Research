@@ -74,6 +74,7 @@ class I2SReal(nn.Module):
         compile: bool = False,
         backbone_bf16: bool = False,
         backbone_fp16_fallback: bool = False,
+        freeze_unused: bool = False,
     ):
         super().__init__()
         import image2sphere.predictor as _predictor
@@ -129,6 +130,11 @@ class I2SReal(nn.Module):
             # encoder's output detaches on its own -- no autograd graph is built
             # through it and no explicit no_grad is needed.
             freeze_encoder(self.net.encoder)
+
+        if freeze_unused:
+            # net.feature_sphere.bias takes no part in the forward: no gradient ever reaches it, and DDP then needs
+            # find_unused_parameters. A frozen parameter keeps its state_dict key and its value (AdamW skips it).
+            self.net.feature_sphere.bias.requires_grad_(False)
 
         # Upstream's level-1 stand-in grid is dropped; the evaluation grid is built on first use.
         del self.net.eval_wigners

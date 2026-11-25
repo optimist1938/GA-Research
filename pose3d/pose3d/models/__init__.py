@@ -129,6 +129,7 @@ def _wignerd(cfg: Config, algebra) -> nn.Module:
         normalize_input=cfg.i2s.i2s_normalize,
         loss_weights=cfg.i2s.wigner_loss_weights,
         loss_reduction=cfg.i2s.wigner_loss_reduction,
+        freeze_unused=cfg.i2s.i2s_freeze_unused,
         **_speed(cfg),
     )
 
@@ -145,6 +146,7 @@ def _i2s_real(cfg: Config, algebra) -> nn.Module:
         normalize_input=cfg.i2s.i2s_normalize,
         depth_anything_model=cfg.model.depth_anything_model,
         freeze_backbone=cfg.features.freeze_encoder,
+        freeze_unused=cfg.i2s.i2s_freeze_unused,
         **_speed(cfg),
     )
 
