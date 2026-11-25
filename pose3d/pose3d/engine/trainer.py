@@ -381,7 +381,7 @@ def final_evaluation(model, val_loader, run, cfg, raw_model=None):
                       f"class mean {metrics.get('final_class_mean_median_error_raw')}")
             print(f"{'class':>12} {'median':>8} {'acc@15':>8} {'acc@30':>8}")
             for c, m in macro["class_medians"].items():
-                name = (PASCAL3D_CLASSES[c] if cfg.run.dataset == "pascal" and c < len(PASCAL3D_CLASSES)
+                name = (PASCAL3D_CLASSES[c] if cfg.run.dataset in ("pascal", "pascal_highsym") and c < len(PASCAL3D_CLASSES)
                         else SHAPE_SETS[cfg.data.symsol_set][c] if cfg.run.dataset in ("symsol", "symsol_points")
                         else MODELNET10_CLASSES[c] if cfg.run.dataset.startswith("modelnet10") else str(c))
                 print(f"{name:>12} {m:>8.2f} {macro['class_acc@15'][c]:>8.3f} {macro['class_acc@30'][c]:>8.3f}")

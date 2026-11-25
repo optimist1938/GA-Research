@@ -244,6 +244,9 @@ def create_dataloaders(cfg):
     elif cfg.run.dataset in ("modelnet10", "symsol", "modelnet10_points", "symsol_points"):
         from pose3d.datasets.benchmarks import create_benchmark_datasets
         train_dataset, val_dataset = create_benchmark_datasets(cfg)
+    elif cfg.run.dataset == "pascal_highsym":
+        from pose3d.datasets.highsym import highsym_datasets
+        train_dataset, val_dataset = highsym_datasets(cfg)
     elif cfg.data.pascal_sym and not cfg.run.sanity_check:
         # The symmetrised PASCAL3D+ study: 10 % of the real pack, rolled or upright; the monitor set is PASCAL3D+ val.
         from pose3d.datasets.pascal_sym import sym_datasets
