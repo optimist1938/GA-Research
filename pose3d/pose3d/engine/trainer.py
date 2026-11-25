@@ -19,6 +19,7 @@ from pose3d.datasets.symsol import SHAPE_SETS
 from pose3d.engine.likelihood import LOG_UNIFORM, symsol_log_likelihood
 from pose3d.engine.metrics import acc_at, calculate_evaluation_metrics, macro_metrics
 from pose3d.engine.sym_eval import final_sym_evaluation, out_dir, run_name
+from pose3d.engine.timing import TIMER, compiled_line, mark, section, startup_line
 from pose3d.engine.tracking import log_offline_sync
 
 
@@ -38,12 +39,13 @@ def _supports_class_argument(method) -> bool:
 
 
 def _compute_loss(model, data, criterion, cfg):
-    img = data["img"].to(cfg.device)
-    targets = data["rot"].to(cfg.device)
+    with section("to_gpu"):
+        img = data["img"].to(cfg.device)
+        targets = data["rot"].to(cfg.device)
 
-    clas = None
-    if "cls" in data:
-        clas = data["cls"].to(cfg.device)
+        clas = None
+        if "cls" in data:
+            clas = data["cls"].to(cfg.device)
 
     if hasattr(model, "compute_loss") and callable(getattr(model, "compute_loss")):
         # Important: avoid a duplicate forward pass before model.compute_loss(),
@@ -94,7 +96,9 @@ def should_evaluate(epoch: int, n_epochs: int, cfg) -> bool:
     return epoch == 0 or epoch + 1 == n_epochs or (epoch + 1) % every == 0
 
 
-def train_epoch(model, loader, optimizer, criterion, cfg, step=None, ema=None):
+def train_epoch(model, loader, optimizer, criterion, cfg, step=None, ema=None, first_epoch=False):
+    """One epoch (the first --bench_steps steps of it); with --step_timing the steps are timed (engine/timing.py),
+    and the first step of the session's first epoch is marked for STARTUP and followed by a COMPILED line."""
     total_loss = 0.0
     n_objects = 0
     device_type = "cuda" if cfg.device.type == "cuda" else "cpu"
@@ -109,33 +113,45 @@ def train_epoch(model, loader, optimizer, criterion, cfg, step=None, ema=None):
     if step is None:
         step = build_step(model, criterion, cfg)
     step.train()
-    for batch_i, data in enumerate(tqdm(loader, disable=not is_main() or cfg.run.platform == "kaggle")):
+    for batch_i, data in enumerate(TIMER.batches(tqdm(loader, disable=not is_main() or cfg.run.platform == "kaggle"))):
         optimizer.zero_grad(set_to_none=True)
 
-        with torch.autocast(device_type, dtype=amp_dtype or torch.float32, enabled=amp_dtype is not None):
+        with section("forward"), torch.autocast(device_type, dtype=amp_dtype or torch.float32,
+                                                 enabled=amp_dtype is not None):
             loss = step(data)
 
-        if scaler is not None:
-            scaler.scale(loss).backward()
-            scaler.unscale_(optimizer)
-            if cfg.train.grad_clip > 0:
-                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=cfg.train.grad_clip)
+        with section("backward"):
+            if scaler is not None:
+                scaler.scale(loss).backward()
+            else:
+                loss.backward()
+        with section("optim"):
+            if scaler is not None:
+                scaler.unscale_(optimizer)
+                if cfg.train.grad_clip > 0:
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=cfg.train.grad_clip)
 
-            scaler.step(optimizer)
-            scaler.update()
-        else:
-            loss.backward()
-            if cfg.train.grad_clip > 0:
-                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=cfg.train.grad_clip)
-            optimizer.step()
-        if ema is not None:
-            ema.update_parameters(model)
+                scaler.step(optimizer)
+                scaler.update()
+            else:
+                if cfg.train.grad_clip > 0:
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=cfg.train.grad_clip)
+                optimizer.step()
+            if ema is not None:
+                ema.update_parameters(model)
 
         if cfg.flow.gatr_native_stf and is_main() and batch_i in (0, 9, 99):
             print(f'NATIVE_STF_UPDATE batch={batch_i+1} loss={float(loss.detach()):.6f}',flush=True)
         bs = data["img"].shape[0]
         total_loss += float(loss.detach().item()) * bs
         n_objects += bs
+        TIMER.end_step()
+        if TIMER.enabled and first_epoch and batch_i == 0:
+            mark("first_step")
+            if is_main():
+                print(compiled_line(model, "train"), flush=True)
+        if cfg.run.bench_steps and batch_i + 1 >= cfg.run.bench_steps:
+            break
 
     total_loss, n_objects = all_reduce_sum([total_loss, n_objects], cfg)
     return total_loss / max(n_objects, 1)
@@ -187,6 +203,8 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
     """Train, then score; returns the model that was evaluated (the EMA copy with --ema)."""
     n_epochs = cfg.train.n_epochs
     step = build_step(model, criterion, cfg)
+    if TIMER.enabled and is_main():
+        print(compiled_line(model, "build"), flush=True)
     # BatchNorm running statistics are averaged too (use_buffers), so the EMA copy is
     # evaluated with statistics that match its weights.
     ema = (AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(cfg.train.ema_decay), use_buffers=True)
@@ -211,12 +229,18 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
         print(f"RESUMED from {cfg.run.resume_from} at epoch {start + 1} / {n_epochs}", flush=True)
     end = min(n_epochs, cfg.run.stop_after_epoch) if cfg.run.stop_after_epoch else n_epochs
     session_start, longest_epoch = time.time(), 0.0
+    first_evaluation = True
     for i in range(start, end):
         t0 = time.time()
         sampler = getattr(train_loader, "sampler", None)
         if hasattr(sampler, "set_epoch"):
             sampler.set_epoch(i)
-        train_loss = train_epoch(model, train_loader, optimizer, criterion, cfg, step=step, ema=ema)
+        train_loss = train_epoch(model, train_loader, optimizer, criterion, cfg, step=step, ema=ema,
+                                 first_epoch=i == start)
+        if TIMER.enabled:
+            line = TIMER.report("STEP_TIMING", epoch=i + 1)     # on every rank: data_max_ms is reduced over them
+            if is_main():
+                print(line, flush=True)
         sync_buffers(model)   # rank 0's BatchNorm statistics, so every shard is scored alike
         if ema is not None:
             sync_buffers(ema)
@@ -231,6 +255,9 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
             err, cls = calculate_evaluation_metrics(eval_model, val_loader, cfg, return_classes=True)
             mre = np.median(err).__float__()
             macro = macro_metrics(err, cls) if cls is not None else None
+            if TIMER.enabled and first_evaluation and is_main():
+                print(compiled_line(eval_model, "eval"), flush=True)
+            first_evaluation = False
         else:
             mre, macro = None, None
 
@@ -277,6 +304,10 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
                 print(f"Class-mean median rotation error {macro['class_mean_median_error']}")
             log_offline_sync(run, cfg, step=i, metrics=metrics)
         longest_epoch = max(longest_epoch, time.time() - t0)
+        if TIMER.enabled and i == start:
+            mark("epoch1")
+            if is_main():
+                print(startup_line(), flush=True)
         if cfg.run.segment_hours and i + 1 < end:
             # Rank 0 decides and every rank follows, so all processes leave the loop at the same epoch.
             stop = torch.tensor([float(time.time() - session_start + longest_epoch > cfg.run.segment_hours * 3600)],

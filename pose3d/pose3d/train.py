@@ -1,5 +1,6 @@
 """Training entry point: `python -m pose3d --path_to_datasets=... [flags]`."""
 import os
+import time
 
 from pathlib import Path
 
@@ -8,7 +9,7 @@ from clifford.algebra.cliffordalgebra import CliffordAlgebra
 
 from pose3d.config import Config, parse_args
 from pose3d.datasets import create_dataloaders
-from pose3d.engine import distributed
+from pose3d.engine import distributed, timing
 from pose3d.engine.checkpoint import form_checkpoint, get_available_device, load_checkpoint
 from pose3d.engine.losses import build_criterion
 from pose3d.engine.metrics import calculate_evaluation_metrics
@@ -96,6 +97,8 @@ def log_model_size(model, run, model_cfg):
 def instantiate(cfg: Config):
     train_loader, val_loader = create_dataloaders(cfg)
     print("Created Tralaloaders")
+    if cfg.run.step_timing:
+        timing.mark("data")
 
     algebra = make_algebra(cfg.model.algebra_dim)
     model = build_model(cfg, algebra)
@@ -104,6 +107,8 @@ def instantiate(cfg: Config):
         cfg.device = get_available_device()
     model.to(cfg.device)
     model = distributed.convert_sync_bn(model, cfg)
+    if cfg.run.step_timing:
+        timing.mark("model")
 
     optimizer = build_optimizer(model, cfg)
     scheduler = build_scheduler(optimizer, cfg)
@@ -120,8 +125,13 @@ def instantiate(cfg: Config):
 
 
 def main(argv=None):
+    # --step_timing's start-up clock: set by the first process, so the --ddp ranks (re-executed through torchrun with
+    # this environment) count from it too.
+    os.environ.setdefault("POSE3D_T0", str(time.time()))
     cfg = parse_args(argv)
     distributed.maybe_relaunch(cfg, argv)   # with --ddp on several GPUs this becomes torchrun
+    if cfg.run.step_timing:
+        timing.mark("rank_main")
     # POSE3D_STACKDUMP=<s>: every rank prints all thread stacks every <s> seconds until the model is built (to locate a
     # start-up hang from the Kaggle log), then once more 20 min later in case the first batches hang.
     dump = int(os.environ.get('POSE3D_STACKDUMP', '0'))
@@ -132,8 +142,12 @@ def main(argv=None):
     torch.backends.cudnn.benchmark = True
     distributed.setup(cfg)
     distributed.seed_everything(cfg)
+    if cfg.run.step_timing:
+        timing.configure(cfg.run.step_timing, cfg.device)
 
     train_loader, val_loader, model, optimizer, scheduler, criterion, run = instantiate(cfg)
+    if cfg.run.step_timing:
+        timing.instrument(model)
     if dump:
         faulthandler.cancel_dump_traceback_later()
         faulthandler.dump_traceback_later(1200, repeat=False)

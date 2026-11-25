@@ -99,9 +99,12 @@ class RunConfig:
     resume_from: Optional[str] = None
     # Save the per-epoch checkpoint (<run_name>.latest.pth) after every epoch, not only when a session ends. Needs --run_name.
     epoch_checkpoint: bool = False
-    # Log the mean time of the data wait, the forward/backward and the optimizer step every this many steps. 0: off.
+    # Time every this many-th step of an epoch after its first five (engine/timing.py), synchronised part by part (data
+    # wait, transfer, backbone, head, backward, optimizer), and the evaluation batches likewise: a STEP_TIMING line per
+    # epoch and an EVAL_TIMING line per evaluation (medians, rank 0), STARTUP (seconds to each start-up stage) after
+    # the first epoch, COMPILED (the torch.compile'd modules) at three points. 0: off, nothing synchronised.
     step_timing: int = 0
-    # Benchmark mode: train this many steps, report the timings and exit. 0: off.
+    # End every training epoch after this many steps (short timing runs; the evaluations run as usual). 0: off.
     bench_steps: int = 0
     # Benchmark mode: images of the evaluation timed after the benchmark steps. 0: not timed.
     bench_eval_images: int = 0

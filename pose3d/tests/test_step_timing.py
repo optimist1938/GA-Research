@@ -1,0 +1,177 @@
+"""--step_timing (engine/timing.py): where the time of a training step, of start-up and of an evaluation goes;
+--bench_steps."""
+import copy
+import sys
+import time
+from pathlib import Path
+
+import pytest
+import torch
+
+from pose3d.config import parse_args
+from pose3d.engine import timing, trainer
+from pose3d.models import build_model
+from pose3d.train import main, make_algebra
+
+pytest.importorskip("open3d")                     # the mini dataset is built by the renderer
+pytest.importorskip("e3nn")
+pytest.importorskip("image2sphere")
+
+from test_high_sym_build import cad  # noqa: F401,E402  (a fixture)
+from test_high_sym_dataset import root  # noqa: F401,E402  (a fixture)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from sym_recipes import MODEL  # noqa: E402
+
+CPU = torch.device("cpu")
+
+
+@pytest.fixture(autouse=True)
+def timer_off(monkeypatch):
+    """TIMER and the start-up marks belong to the process: every test starts and leaves them off and empty."""
+    monkeypatch.setattr(timing, "_marks", {})
+    timing.configure(0, CPU)
+    yield
+    timing.configure(0, CPU)
+
+
+def test_disabled_timer_is_inert(monkeypatch):
+    calls = []
+    monkeypatch.setattr(torch.cuda, "synchronize", lambda *a: calls.append(1))
+    timing.configure(0, CPU)
+    loader = [1, 2, 3]
+    assert timing.TIMER.batches(loader) is loader
+    with timing.section("x"):
+        pass
+    timing.TIMER.end_step()
+    assert not calls and not timing.TIMER.enabled
+
+
+def test_parts_add_up_to_the_measured_step(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(timing, "_now", lambda: clock[0])
+
+    def tick(seconds):
+        clock[0] += seconds
+
+    def loader():
+        for i in range(12):
+            tick(1)                                   # the wait for the batch
+            yield i
+
+    timing.configure(2, CPU)
+    for _ in timing.TIMER.batches(loader()):
+        with timing.section("forward"):
+            with timing.section("to_gpu"):
+                tick(2)
+            with timing.section("backbone"):
+                tick(3)
+            tick(5)                                   # the head
+        with timing.section("backward"):
+            tick(4)
+        with timing.section("optim"):
+            tick(5)
+        timing.TIMER.end_step()
+    tag, row = timing.parse_line(timing.TIMER.report("STEP_TIMING", epoch=1))
+    assert tag == "STEP_TIMING" and row["epoch"] == 1 and row["steps"] == 12
+    assert row["head_ms"] == 5000 and row["other_ms"] == 0 and row["measured"] == 3   # steps 6, 8, 10 (SKIP = 5)
+    assert (row["wall_ms"], row["data_ms"], row["to_gpu_ms"], row["backbone_ms"]) == (20000, 1000, 2000, 3000)
+    assert (row["backward_ms"], row["optim_ms"], row["data_max_ms"]) == (4000, 5000, 1000)
+    assert row["plain_ms"] == 20000 and row["first_steps_s"] == 100                   # steps 7, 9, 11; steps 0-4
+    assert timing.parse_line(timing.TIMER.report("STEP_TIMING", epoch=2))[1] == {"epoch": 2, "steps": 0,
+                                                                                 "measured": 0, "first_steps_s": 0}
+
+
+def test_report_round_trips():
+    assert timing.parse_line("STEP_TIMING epoch=2 wall_ms=12.5 data_ms=0.3") == (
+        "STEP_TIMING", {"epoch": 2.0, "wall_ms": 12.5, "data_ms": 0.3})
+    assert timing.parse_line("Training on cuda epoch 1") is None
+    assert timing.parse_line("COMPILED point=train modules=vector_field,condition_head unique_graphs=-1") == (
+        "COMPILED", {"point": "train", "modules": "vector_field,condition_head", "unique_graphs": -1.0})
+
+
+def build(flags):
+    torch.manual_seed(0)
+    cfg = parse_args(["--path_to_datasets=/tmp", "--encoder", "resnet50", "--no-pretrained_backbone",
+                      "--i2s_eval_rec_level", "1", "--no-gatr_compile", *flags])
+    return build_model(cfg, make_algebra(cfg.model.algebra_dim))
+
+
+@pytest.mark.parametrize("recipe", ["dit", "gatr_cos", "i2s", "wignerd"])
+def test_instrument_finds_the_backbone_and_keeps_the_state_dict(recipe):
+    model = build(MODEL[recipe])
+    keys = list(model.state_dict())
+    timing.instrument(model)
+    classes = [type(m) for m in model.modules()]
+    timing.instrument(model)
+    assert [type(m) for m in model.modules()] == classes and list(model.state_dict()) == keys
+    assert [type(m) for m in copy.deepcopy(model).modules()] == classes            # the EMA copy is timed too
+
+    flow = recipe in ("dit", "gatr_cos")
+    img = torch.rand(2, 3, 224, 224)
+    model.eval()
+    timing.configure(1, CPU)
+    for _ in timing.TIMER.batches([img], skip=0):                                  # one measured predict
+        with timing.section("predict"):
+            model.predict(img, n_samples=2) if flow else model.predict(img)
+        timing.TIMER.end_step(images=2)
+    row = timing.parse_line(timing.TIMER.report("EVAL_TIMING", n_samples=2))[1]
+    assert row["backbone_ms"] > 0 and row["predict_ms"] >= row["backbone_ms"]
+    own = {"field_ms", "medoid_ms"} if flow else {"net_ms"}
+    assert {"field_ms", "medoid_ms", "net_ms"} & set(row) == own
+
+
+def test_instrument_needs_an_encoder():
+    with pytest.raises(ValueError):
+        timing.instrument(torch.nn.Linear(2, 2))
+
+
+def test_bench_steps_cuts_the_epoch():
+    cfg = parse_args(["--path_to_datasets=/tmp", "--bench_steps", "3"])
+    cfg.device = CPU
+
+    class Step(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.net = torch.nn.Linear(3, 3)
+
+        def forward(self, data):
+            return ((self.net(data["img"]) - data["rot"]) ** 2).mean()
+
+    step = Step()
+    optimizer = torch.optim.SGD(step.parameters(), lr=0.1)
+    steps = []
+    optimizer.register_step_post_hook(lambda *args: steps.append(1))
+    batches = [{"img": torch.randn(2, 3), "rot": torch.randn(2, 3)} for _ in range(10)]
+    trainer.train_epoch(step.net, batches, optimizer, None, cfg, step=step)
+    assert len(steps) == 3
+
+
+TAGS = ("STARTUP", "STEP_TIMING", "EVAL_TIMING", "COMPILED")
+
+
+def test_trainer_prints_one_line_per_epoch(capsys, monkeypatch, root):  # noqa: F811
+    monkeypatch.setenv("POSE3D_T0", str(time.time()))
+    main(["--path_to_datasets=/tmp", "--dataset", "pascal_highsym", f"--highsym_dir={root}", "--no-ddp",
+          "--num_workers", "0", "--batch_size", "4", "--model", "dit_flow", "--encoder", "resnet50",
+          "--no-pretrained_backbone", "--n_epochs", "2", "--warmup_epochs", "0", "--eval_samples", "2",
+          "--no-save_checkpoint", "--step_timing", "1", "--bench_steps", "2"])
+    ours = [line for line in capsys.readouterr().out.splitlines() if line.split()[:1] and line.split()[0] in TAGS]
+    rows = [timing.parse_line(line) for line in ours]
+    assert all(rows) and not any("nan" in line for line in ours)
+    by_tag = {tag: [row for t, row in rows if t == tag] for tag in TAGS}
+    assert len(by_tag["STEP_TIMING"]) == 2 and len(by_tag["STARTUP"]) == 1
+    assert len(by_tag["EVAL_TIMING"]) >= 2 and len(by_tag["COMPILED"]) >= 3
+
+    # Two steps an epoch, both among the first SKIP: nothing measured, so no parts.
+    assert [(r["epoch"], r["steps"], r["measured"]) for r in by_tag["STEP_TIMING"]] == [(1, 2, 0), (2, 2, 0)]
+    assert all("wall_ms" not in r and r["first_steps_s"] > 0 for r in by_tag["STEP_TIMING"])
+    # Ten validation images in batches of 4, 4, 2: the first batch alone, the other two measured.
+    for r in by_tag["EVAL_TIMING"]:
+        assert r["images"] == 10 and r["total_s"] >= r["first_batch_s"] > 0 and r["ms_per_img"] > 0
+        assert r["predict_ms"] >= r["backbone_ms"] > 0 and r["field_ms"] > 0
+    assert any(r["n_samples"] == 2 and r["medoid_ms"] > 0 for r in by_tag["EVAL_TIMING"])   # the final evaluation
+    marks = by_tag["STARTUP"][0]
+    assert list(marks) == ["rank_main", "data", "model", "first_step", "epoch1"]
+    assert list(marks.values()) == sorted(marks.values())
+    assert [r["point"] for r in by_tag["COMPILED"][:3]] == ["build", "train", "eval"]

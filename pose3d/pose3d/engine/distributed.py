@@ -147,6 +147,15 @@ def all_reduce_sum(values, cfg):
     return t.tolist()
 
 
+def all_reduce_max(values, cfg) -> list[float]:
+    """The maximum of each of a list of floats over all ranks."""
+    if not is_distributed():
+        return values
+    t = torch.tensor(values, dtype=torch.float64, device=cfg.device)
+    dist.all_reduce(t, op=dist.ReduceOp.MAX)
+    return t.tolist()
+
+
 def sync_buffers(model):
     """Copy rank 0's buffers (BatchNorm running statistics) to every rank before evaluation."""
     if not is_distributed():

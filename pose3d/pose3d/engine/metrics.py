@@ -8,6 +8,7 @@ from image2sphere.so3_utils import rotation_error
 from tqdm import tqdm
 
 from pose3d.engine.distributed import gather_errors, is_main
+from pose3d.engine.timing import TIMER, section
 from pose3d.geometry.quaternion import project_multivector_to_rotor, unit_quaternion_to_matrix
 
 
@@ -166,6 +167,26 @@ def evaluate_fields(model, loader, cfg, n_samples: int, fields: tuple = (), prog
     return _evaluation_fields(model, loader, cfg, n_samples, fields, progress)
 
 
+def _timed(loader, n_samples: int):
+    """`loader` itself, or with --step_timing its batches timed (engine/timing.py) and then one EVAL_TIMING line.
+
+    As for the training steps: the first batch is reported alone (first_batch_s), and of the others every
+    step_timing-th is measured, or every one when the evaluation has fewer than 2 x step_timing batches."""
+    if not TIMER.enabled:
+        return loader
+    return _timed_batches(loader, n_samples)
+
+
+def _timed_batches(loader, n_samples):
+    every = TIMER.every if len(loader) >= 2 * TIMER.every else 1
+    for batch in TIMER.batches(loader, skip=1, every=every):
+        yield batch
+        TIMER.end_step(images=len(batch["img"]))
+    line = TIMER.report("EVAL_TIMING", n_samples=n_samples)      # on every rank: the counts are reduced over them
+    if is_main():
+        print(line, flush=True)
+
+
 def _evaluation_fields(model, loader, cfg, n_samples, fields, progress):
     import time
 
@@ -174,17 +195,18 @@ def _evaluation_fields(model, loader, cfg, n_samples, fields, progress):
     model.eval()
     model.to(device)
     t0 = time.time()
-    for i, batch in enumerate(loader):
+    for i, batch in enumerate(_timed(loader, n_samples)):
         missing = [name for name in fields if name not in batch]
         if missing:
             raise KeyError(f"the evaluation batches have no {missing}: they hold {sorted(batch)}")
         img = batch["img"].to(device)
         clas = batch["cls"].to(device) if "cls" in batch else None
         kwargs = _sampling_kwargs(model.predict, n_samples)
-        if clas is not None and _supports_class_argument(model.predict):
-            pred = model.predict(img, clas, **kwargs)
-        else:
-            pred = model.predict(img, **kwargs)
+        with section("predict"):
+            if clas is not None and _supports_class_argument(model.predict):
+                pred = model.predict(img, clas, **kwargs)
+            else:
+                pred = model.predict(img, **kwargs)
         out["err"].append(rotation_error_with_projection(pred, batch["rot"].to(device)))
         for name in fields:
             out[name].append(batch[name].reshape(len(img), -1)[:, 0].cpu().numpy())
@@ -200,7 +222,8 @@ def _evaluation_errors(model, loader, cfg, n_samples, return_classes):
 
     model.eval()
     model.to(device)
-    for batch in tqdm(loader, desc="Evaluating Model", disable=not is_main() or cfg.run.platform == "kaggle"):
+    batches = tqdm(loader, desc="Evaluating Model", disable=not is_main() or cfg.run.platform == "kaggle")
+    for batch in _timed(batches, n_samples):
         img = batch["img"].to(device)
 
         clas = None
@@ -211,18 +234,19 @@ def _evaluation_errors(model, loader, cfg, n_samples, return_classes):
             # Labels for the per-class metrics only; the model never sees them.
             classes.append(batch["cls_eval"].view(-1).cpu().numpy())
 
-        if hasattr(model, "predict") and callable(getattr(model, "predict")):
-            kwargs = _sampling_kwargs(model.predict, n_samples)
-            if clas is not None and _supports_class_argument(model.predict):
-                pred_rotmat = model.predict(img, clas, **kwargs)
+        with section("predict"):
+            if hasattr(model, "predict") and callable(getattr(model, "predict")):
+                kwargs = _sampling_kwargs(model.predict, n_samples)
+                if clas is not None and _supports_class_argument(model.predict):
+                    pred_rotmat = model.predict(img, clas, **kwargs)
+                else:
+                    pred_rotmat = model.predict(img, **kwargs)
             else:
-                pred_rotmat = model.predict(img, **kwargs)
-        else:
-            if clas is not None and _supports_class_argument(model.forward):
-                outputs = model(img, clas)
-            else:
-                outputs = model(img)
-            pred_rotmat = decode_output(model, outputs, cfg)
+                if clas is not None and _supports_class_argument(model.forward):
+                    outputs = model(img, clas)
+                else:
+                    outputs = model(img)
+                pred_rotmat = decode_output(model, outputs, cfg)
 
         if "rots_eq" in batch:
             err.append(nearest_equivalent_error(project_to_orthogonal_manifold(pred_rotmat),
