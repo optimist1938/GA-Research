@@ -1,0 +1,90 @@
+"""--highsym_preload gpu: the whole dataset on the device, batches equal to the DataLoader's."""
+import numpy as np
+import pytest
+import torch
+
+from pose3d.config import parse_args
+
+pytest.importorskip("open3d")                     # the mini dataset is built by the renderer
+
+from pose3d.datasets import highsym_gpu
+from pose3d.datasets.pascal import create_dataloaders
+from test_high_sym_build import cad, flags, make_samples  # noqa: F401  (cad is a fixture)
+from test_high_sym_dataset import root  # noqa: F401  (a fixture)
+
+
+def _both(root, *extra):
+    flags = ["--path_to_datasets=/tmp", "--dataset", "pascal_highsym", f"--highsym_dir={root}", "--no-ddp",
+             "--num_workers", "0", "--batch_size", "4", *extra]
+    return parse_args(flags), parse_args([*flags, "--highsym_preload", "gpu"])
+
+
+def _same(a, b):
+    assert len(a) == len(b)
+    for x, y in zip(a, b):
+        assert set(x) == set(y)
+        assert all(torch.equal(x[k], y[k]) and x[k].dtype == y[k].dtype for k in x)
+
+
+def test_batches_and_rng_use_match_the_dataloader(root, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("POSE3D_PRELOAD_DIR", str(tmp_path / "pre"))
+    plain, fast = _both(root)
+    for which in (0, 1):                                   # train (shuffled), val (in order)
+        torch.manual_seed(5); a = list(create_dataloaders(plain)[which]); ra = torch.rand(3)
+        torch.manual_seed(5); b = list(create_dataloaders(fast)[which]); rb = torch.rand(3)
+        assert torch.equal(ra, rb)
+        _same(a, b)
+
+
+def test_second_epoch_reshuffles_like_the_dataloader(root, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("POSE3D_PRELOAD_DIR", str(tmp_path / "pre"))
+    plain, fast = _both(root)
+    runs = []
+    for cfg in (plain, fast):
+        torch.manual_seed(3)
+        loader = create_dataloaders(cfg)[0]
+        runs.append((list(loader), list(loader)))
+    _same(runs[0][0], runs[1][0])
+    _same(runs[0][1], runs[1][1])
+    assert not torch.equal(runs[1][0][0]["src"], runs[1][1][0]["src"]) or not torch.equal(
+        runs[1][0][0]["view"], runs[1][1][0]["view"])
+
+
+def test_ddp_sampler_and_shards(root, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("POSE3D_PRELOAD_DIR", str(tmp_path / "pre"))
+    seen = []
+    for rank in (0, 1):
+        plain, fast = _both(root)
+        for cfg in (plain, fast):
+            cfg.world_size, cfg.rank = 2, rank
+            cfg.train.batch_size = 8
+        (pt, pv), (ft, fv) = create_dataloaders(plain), create_dataloaders(fast)
+        _same(list(pt), list(ft))
+        pt.sampler.set_epoch(1); ft.sampler.set_epoch(1)
+        a, b = list(pt), list(ft)
+        _same(a, b)
+        _same(list(pv), list(fv))
+        seen += [(int(v), int(s), int(w)) for x in fv for v, s, w in zip(x["variant"], x["src"], x["view"])]
+    assert len(seen) == 10 and len(set(seen)) == 10
+
+
+def test_prepare_writes_uint8_once(root, tmp_path, monkeypatch):  # noqa: F811
+    _, fast = _both(root, f"--highsym_preload_dir={tmp_path / 'pre'}")
+    out = highsym_gpu.prepare(fast)
+    arr = np.load(f"{out}/train.u8.npy")
+    assert arr.dtype == np.uint8 and arr.shape == (20, 224, 224)
+    assert np.load(f"{out}/val.u8.npy").shape == (10, 224, 224)
+    assert set(np.load(f"{out}/train.npz")) == set(highsym_gpu.FIELDS)
+
+    def boom(*a, **k):
+        raise AssertionError("decoded again")
+    monkeypatch.setattr("cv2.imdecode", boom)
+    assert highsym_gpu.prepare(fast) == out
+
+
+def test_bench_eval_images_applies_to_the_preloaded_validation_set(root, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("POSE3D_PRELOAD_DIR", str(tmp_path / "pre"))
+    _, fast = _both(root, "--bench_eval_images", "1")
+    _, val = create_dataloaders(fast)
+    assert sum(len(b["img"]) for b in val) == 2
+    assert len(val) == 1

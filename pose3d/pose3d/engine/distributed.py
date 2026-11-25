@@ -58,6 +58,10 @@ def maybe_relaunch(cfg, argv=None):
         # POSE3D_SYM_VAL_PACK instead of each scanning the dataset tree (datasets/pascal_sym.val_root).
         from pose3d.datasets.pascal_sym import val_root
         val_root(cfg)
+    if cfg.run.dataset == "pascal_highsym" and cfg.data.highsym_preload == "gpu":
+        # The images are decoded once, here; the ranks load the uint8 arrays from this directory.
+        from pose3d.datasets.highsym_gpu import prepare
+        argv.append(f"--highsym_preload_dir={prepare(cfg)}")
     cache_dir = prepare_ram_cache(cfg)
     if cache_dir is not None:
         argv.append(f"--ram_cache_dir={cache_dir}")

@@ -244,6 +244,9 @@ def create_dataloaders(cfg):
     elif cfg.run.dataset in ("modelnet10", "symsol", "modelnet10_points", "symsol_points"):
         from pose3d.datasets.benchmarks import create_benchmark_datasets
         train_dataset, val_dataset = create_benchmark_datasets(cfg)
+    elif cfg.run.dataset == "pascal_highsym" and cfg.data.highsym_preload == "gpu":
+        from pose3d.datasets.highsym_gpu import loaders
+        return loaders(cfg)
     elif cfg.run.dataset == "pascal_highsym":
         from pose3d.datasets.highsym import highsym_datasets
         train_dataset, val_dataset = highsym_datasets(cfg)
