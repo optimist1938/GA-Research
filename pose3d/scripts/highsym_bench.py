@@ -25,7 +25,14 @@ printed after it). step_ms is plain_ms of the second epoch's STEP_TIMING (its un
 from that line; eval_ms_per_img is ms_per_img of the last one-sample evaluation, final_ms_per_img of the
 multi-sample one; start_s is STARTUP's first_step. Not measured: nan in the line, null in bench.json. `host` is the
 same on every entry: n_gpus, gpus (their names), n_cpus, torch (its version), native_bf16, and commit (POSE3D_COMMIT,
-which the kernel sets to the short commit of its code; null without it).
+which the kernel sets to the short commit of its code; null without it) and warm_s (the seconds `warm` took; null
+when it did not run or failed).
+
+Before the first configuration of a series that runs the trainer, `main` reads <root>/images.bin and <root>/index.npy
+once (`warm`) and prints `WARM files=2 bytes=<n> seconds=<s>`: on a lazily fetched mount (/kaggle/input) the first
+configuration would otherwise pay for the fetch in its data wait and its start-up, and the others find the files in the
+page cache. Not with --dry_run, --check_preload or the synthetic series; a failure prints `WARM failed: <error>` and
+the series goes on.
 
 series
   d1           the recipe (`base`) of each of the four models
@@ -92,6 +99,8 @@ STOP_WAIT = 30.0                                            # seconds the bench 
 RECOMPILED = "Recompiling function "                         # a TORCH_LOGS=recompiles line
 LIMIT_HIT = "torch._dynamo hit config."                      # dynamo gave up recompiling (recompile_limit)
 ECHOED = (*TAGS, "TIMING", "TIMING_FAILED")
+WARM_FILES = ("images.bin", "index.npy")                    # what the trainer reads from --root
+WARM_CHUNK = 8 * 2**20                                       # bytes read at a time by `warm`
 TAIL = 30                                                    # log lines kept in `error`
 
 
@@ -154,11 +163,24 @@ def native_bf16() -> bool:
     return torch.cuda.is_available() and _native_bf16(torch.device("cuda"))
 
 
-def host(native: bool) -> dict:
-    """The hardware and the code the bench runs on, stored on every entry of bench.json; `native`: native_bf16()."""
+def warm(root: str) -> dict:
+    """Read the dataset files of `root` once, sequentially in chunks, so that they sit in the page cache; {files,
+    bytes, seconds}. A missing file raises FileNotFoundError naming it."""
+    start = time.monotonic()
+    total = 0
+    for name in WARM_FILES:
+        with open(os.path.join(root, name), "rb") as f:
+            while chunk := f.read(WARM_CHUNK):
+                total += len(chunk)
+    return dict(files=len(WARM_FILES), bytes=total, seconds=time.monotonic() - start)
+
+
+def host(native: bool, warm_s=None) -> dict:
+    """The hardware and the code the bench runs on, stored on every entry of bench.json; `native`: native_bf16(),
+    `warm_s`: the seconds of `warm`, None when it did not run."""
     gpus = [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())]
     return dict(n_gpus=len(gpus), gpus=gpus, n_cpus=os.cpu_count(), torch=torch.__version__, native_bf16=native,
-                commit=os.environ.get("POSE3D_COMMIT") or None)
+                commit=os.environ.get("POSE3D_COMMIT") or None, warm_s=warm_s)
 
 
 def parse_log(text: str) -> dict:
@@ -556,7 +578,15 @@ def main(argv=None):
         return 0
 
     a.out.mkdir(parents=True, exist_ok=True)
-    facts = host(native)
+    warm_s = None
+    if todo:
+        try:
+            warmed = warm(a.root)
+            warm_s = round(warmed["seconds"], 3)
+            print(f"WARM files={warmed['files']} bytes={warmed['bytes']} seconds={warm_s:.3f}", flush=True)
+        except Exception as e:                  # the series goes on, cold
+            print(f"WARM failed: {type(e).__name__}: {e}", flush=True)
+    facts = host(native, warm_s)
     print(f"highsym_bench: series {a.series}, {len(todo)} configurations, {n_gpus} GPU(s), {workers} workers per rank, "
           f"root {a.root}, out {a.out}", flush=True)
     subreaper = _become_subreaper()

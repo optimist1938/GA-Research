@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -468,9 +469,65 @@ def test_every_entry_holds_the_host(tmp_path, monkeypatch, preloads):
     assert [r["label"] for r in rows] == ["base", "base", "synthetic"]
     assert rows[0]["host"] == rows[1]["host"] == rows[2]["host"] == {
         "n_gpus": torch.cuda.device_count(), "gpus": [], "n_cpus": os.cpu_count(), "torch": torch.__version__,
-        "native_bf16": False, "commit": "abc1234"}
+        "native_bf16": False, "commit": "abc1234", "warm_s": None}      # tmp_path holds no dataset: not warmed
     monkeypatch.delenv("POSE3D_COMMIT")
     assert highsym_bench.host(True) == {**rows[0]["host"], "native_bf16": True, "commit": None}
+
+
+def _dataset_files(root, sizes=(5000, 300)):
+    root.mkdir(exist_ok=True)
+    (root / "images.bin").write_bytes(b"i" * sizes[0])
+    (root / "index.npy").write_bytes(b"n" * sizes[1])
+
+
+def test_warm_reads_both_files(tmp_path, monkeypatch):
+    _dataset_files(tmp_path)
+    monkeypatch.setattr(highsym_bench, "WARM_CHUNK", 64)            # several chunks a file
+    result = highsym_bench.warm(str(tmp_path))
+    assert (result["files"], result["bytes"]) == (2, 5300)
+    assert isinstance(result["seconds"], float) and result["seconds"] >= 0
+    (tmp_path / "images.bin").unlink()
+    with pytest.raises(FileNotFoundError, match="images.bin"):
+        highsym_bench.warm(str(tmp_path))
+
+
+def _warm_run(tmp_path, monkeypatch, capsys, root, argv_extra=()):
+    monkeypatch.setattr(highsym_bench, "TRAINER", [sys.executable, "-c", "print('STEP_TIMING epoch=2 plain_ms=1.0')"])
+    out = tmp_path / "out"
+    highsym_bench.main(["--series", "d1", "--root", str(root), "--out", str(out), "--only", "gatr_cos", "dit",
+                        *argv_extra])
+    return capsys.readouterr().out.splitlines(), out
+
+
+def test_the_series_warms_once_before_its_first_configuration(tmp_path, monkeypatch, capsys, preloads):
+    _dataset_files(tmp_path / "data")
+    printed, out = _warm_run(tmp_path, monkeypatch, capsys, tmp_path / "data")
+    warm = [i for i, line in enumerate(printed) if line.startswith("WARM")]
+    first = next(i for i, line in enumerate(printed) if line.startswith("=== "))
+    assert len(warm) == 1 and warm[0] < first
+    assert re.fullmatch(r"WARM files=2 bytes=5300 seconds=\d+\.\d{3}", printed[warm[0]])
+    rows = json.loads((out / "bench.json").read_text())
+    seconds = float(printed[warm[0]].rsplit("=", 1)[1])
+    assert [r["host"]["warm_s"] for r in rows] == [seconds, seconds]
+
+
+def test_a_failed_warm_up_does_not_stop_the_series(tmp_path, monkeypatch, capsys, preloads):
+    printed, out = _warm_run(tmp_path, monkeypatch, capsys, tmp_path / "nodata")
+    assert sum(line.startswith("WARM failed: FileNotFoundError: ") for line in printed) == 1
+    assert not any(line.startswith("WARM files") for line in printed)
+    rows = json.loads((out / "bench.json").read_text())
+    assert [(r["rc"], r["host"]["warm_s"]) for r in rows] == [(0, None), (0, None)]
+
+
+def test_dry_run_check_preload_and_synthetic_do_not_warm(tmp_path, monkeypatch, capsys):
+    called = []
+    monkeypatch.setattr(highsym_bench, "warm", lambda root: called.append(root))
+    monkeypatch.setattr(highsym_bench, "check_preload", lambda *a, **k: "PRELOAD_EQUAL")
+    monkeypatch.setattr(highsym_bench, "SYNTHETIC", [sys.executable, "-c", FAKE_TIME_MODELS])
+    highsym_bench.main(["--series", "d1", "--root", str(tmp_path), "--out", str(tmp_path / "o"), "--dry_run"])
+    highsym_bench.main(["--check_preload", "--root", str(tmp_path)])
+    highsym_bench.main(["--series", "synthetic", "--out", str(tmp_path / "o2")])
+    assert called == [] and "WARM" not in capsys.readouterr().out
 
 
 def test_the_preload_base(monkeypatch, tmp_path):
