@@ -8,6 +8,7 @@ import argparse
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -41,13 +42,17 @@ def main(argv=None):
         if target.exists() and target.stat().st_size > 0:
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
-        r = subprocess.run([sys.executable, a.kg, a.account, "datasets", "download", DATASET, "-f",
-                            remote_path(class_name, cad), "-p", str(target.parent)], capture_output=True, text=True)
-        packed = target.with_name(target.name + ".zip")           # large files arrive zipped
-        if packed.exists():
-            subprocess.run(["unzip", "-o", "-q", str(packed), "-d", str(target.parent)], check=True)
-            os.remove(packed)
-        if not target.exists():
+        for attempt in range(5):                                  # the connection drops now and then
+            r = subprocess.run([sys.executable, a.kg, a.account, "datasets", "download", DATASET, "-f",
+                                remote_path(class_name, cad), "-p", str(target.parent)], capture_output=True, text=True)
+            packed = target.with_name(target.name + ".zip")       # large files arrive zipped
+            if packed.exists():
+                subprocess.run(["unzip", "-o", "-q", str(packed), "-d", str(target.parent)], check=True)
+                os.remove(packed)
+            if target.exists() and target.stat().st_size > 0:
+                break
+            time.sleep(5 * (attempt + 1))
+        if not (target.exists() and target.stat().st_size > 0):
             raise SystemExit(f"{class_name}/{cad:02d}.off was not downloaded: {(r.stdout + r.stderr)[-300:]}")
         print(f"{class_name}/{cad:02d}.off {target.stat().st_size} bytes", flush=True)
     print(f"{len(models)} models in {a.out / 'CAD'}")

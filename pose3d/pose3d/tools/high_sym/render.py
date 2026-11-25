@@ -63,11 +63,14 @@ class Scene:
         rays[:, :3], rays[:, 3:] = origin, directions
         out = self._scene.cast_rays(self._o3d.core.Tensor(rays))
         hit = np.isfinite(out["t_hit"].numpy())
-        normals = out["primitive_normals"].numpy().astype(np.float64)
+        where = np.flatnonzero(hit)                                     # shading only where the model is: most rays miss
+        normals, towards = out["primitive_normals"].numpy()[where], rays[where, 3:]
         with np.errstate(invalid="ignore", divide="ignore"):
-            cos = np.abs((normals * directions).sum(axis=1)) / (np.linalg.norm(normals, axis=1)
-                                                               * np.linalg.norm(directions, axis=1))
-        return hit, np.where(np.isfinite(cos), cos, 0.0)                # a face without a normal: ambient only
+            cos = np.abs(np.einsum("ij,ij->i", normals, towards)) / (np.linalg.norm(normals, axis=1)
+                                                                     * np.linalg.norm(towards, axis=1))
+        shade = np.zeros(len(rays), dtype=np.float32)
+        shade[where] = np.where(np.isfinite(cos), cos, 0.0)             # a face without a normal: ambient only
+        return hit, shade
 
     def render(self, R: np.ndarray, size: int = 224, ss: int = 3) -> np.ndarray:
         """uint8 size x size: 0 off the model, AMBIENT + (1 - AMBIENT) |n . v| on it, `ss` x `ss` rays per pixel."""
