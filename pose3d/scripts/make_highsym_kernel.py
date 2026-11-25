@@ -40,7 +40,7 @@ print(f'WALL {time.time() - t0:.0f}s rows {len(table)} by split {np.bincount(tab
 '''
 
 CANARY = '''sys.path.insert(0, P)
-from pose3d.datasets.pascal_highsym import HighSymPascal
+from pose3d.tools.high_sym.reader import HighSymPascal   # imports neither image2sphere nor the renderer
 found = sorted(glob.glob('/kaggle/input/**/index.npy', recursive=True))
 assert len(found) == 1, f'expected one index.npy among the mounted datasets, found {found}'
 ROOT = os.path.dirname(found[0])
