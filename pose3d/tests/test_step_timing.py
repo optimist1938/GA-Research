@@ -35,16 +35,50 @@ def timer_off(monkeypatch):
     timing.configure(0, CPU)
 
 
-def test_disabled_timer_is_inert(monkeypatch):
+GPU = torch.device("cuda")      # only named: torch.cuda.synchronize is replaced by a counter, no GPU is needed
+
+
+@pytest.fixture
+def syncs(monkeypatch):
     calls = []
     monkeypatch.setattr(torch.cuda, "synchronize", lambda *a: calls.append(1))
-    timing.configure(0, CPU)
+    return calls
+
+
+def test_disabled_timer_is_inert(syncs):
+    timing.configure(0, GPU)
     loader = [1, 2, 3]
     assert timing.TIMER.batches(loader) is loader
     with timing.section("x"):
         pass
     timing.TIMER.end_step()
-    assert not calls and not timing.TIMER.enabled
+    assert not syncs and not timing.TIMER.enabled
+
+
+def test_a_measured_step_synchronises_at_every_edge(syncs):
+    timing.configure(1, GPU)
+    for _ in timing.TIMER.batches([1, 2], skip=0):
+        assert len(syncs) == 2                        # the wait for the batch, both edges
+        with timing.section("x"):
+            assert len(syncs) == 3
+            with timing.section("y"):
+                assert len(syncs) == 4
+            assert len(syncs) == 5
+        assert len(syncs) == 6
+        timing.TIMER.end_step()
+        assert len(syncs) == 7
+        break
+
+
+def test_first_and_plain_steps_never_synchronise(syncs):
+    timing.configure(2, GPU)
+    for index, _ in enumerate(timing.TIMER.batches([1, 2, 3], skip=1)):   # step 0: first, step 1: plain
+        with timing.section("x"):
+            pass
+        timing.TIMER.end_step()
+        if index == 1:
+            break
+    assert not syncs
 
 
 def test_parts_add_up_to_the_measured_step(monkeypatch):
@@ -126,25 +160,74 @@ def test_instrument_needs_an_encoder():
         timing.instrument(torch.nn.Linear(2, 2))
 
 
-def test_bench_steps_cuts_the_epoch():
-    cfg = parse_args(["--path_to_datasets=/tmp", "--bench_steps", "3"])
+def _cfg(*flags):
+    cfg = parse_args(["--path_to_datasets=/tmp", *flags])
     cfg.device = CPU
+    return cfg
 
-    class Step(torch.nn.Module):
-        def __init__(self):
-            super().__init__()
-            self.net = torch.nn.Linear(3, 3)
 
-        def forward(self, data):
-            return ((self.net(data["img"]) - data["rot"]) ** 2).mean()
+def _batches(n):
+    return [{"img": torch.randn(2, 3), "rot": torch.randn(2, 3), "name": "b"} for _ in range(n)]
 
+
+class Step(torch.nn.Module):
+    """A step module of its own (train_epoch's `step`): a linear map's squared error; it moves nothing to the device
+    and keeps the batches it was given."""
+
+    def __init__(self):
+        super().__init__()
+        self.net = torch.nn.Linear(3, 3)
+        self.seen = []
+
+    def forward(self, data):
+        self.seen.append(data)
+        return ((self.net(data["img"]) - data["rot"]) ** 2).mean()
+
+
+def test_bench_steps_cuts_the_epoch():
     step = Step()
     optimizer = torch.optim.SGD(step.parameters(), lr=0.1)
     steps = []
     optimizer.register_step_post_hook(lambda *args: steps.append(1))
-    batches = [{"img": torch.randn(2, 3), "rot": torch.randn(2, 3)} for _ in range(10)]
-    trainer.train_epoch(step.net, batches, optimizer, None, cfg, step=step)
+    trainer.train_epoch(step.net, _batches(10), optimizer, None, _cfg("--bench_steps", "3"), step=step)
     assert len(steps) == 3
+
+
+class Tiny(torch.nn.Module):
+    """The cheapest model the trainer and `instrument` take: an encoder at model.adapter.backbone and a head."""
+
+    def __init__(self):
+        super().__init__()
+        self.adapter = torch.nn.Module()
+        self.adapter.backbone = torch.nn.Linear(3, 3)
+        self.head = torch.nn.Linear(3, 3)
+
+    def compute_loss(self, img, rot, criterion):
+        return ((self.head(self.adapter.backbone(img)) - rot) ** 2).mean()
+
+
+def test_measured_training_steps_add_up():
+    model = timing.instrument(Tiny())
+    timing.configure(1, CPU)
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
+    trainer.train_epoch(model, _batches(10), optimizer, None, _cfg("--bench_steps", "7", "--step_timing", "1"))
+    row = timing.parse_line(timing.TIMER.report("STEP_TIMING", epoch=1))[1]
+    parts = ["data_ms", "to_gpu_ms", "backbone_ms", "head_ms", "backward_ms", "optim_ms"]
+    assert row["steps"] == 7 and row["measured"] == 2                          # steps 5 and 6 (SKIP = 5)
+    assert all(row[name] >= 0 for name in parts + ["other_ms"])
+    assert row["other_ms"] == pytest.approx(row["wall_ms"] - sum(row[name] for name in parts), abs=0.01)
+
+
+def test_a_measured_step_gets_the_batch_already_moved():
+    """Under DDP the step module moves the batch inside its forward, which would count the copy in head; on a measured
+    step train_epoch moves it first, under to_gpu, into a new dict. The other steps get the batch as it comes."""
+    timing.configure(1, CPU)
+    step, batches = Step(), _batches(10)
+    optimizer = torch.optim.SGD(step.parameters(), lr=0.1)
+    trainer.train_epoch(step.net, batches, optimizer, None, _cfg("--bench_steps", "7", "--step_timing", "1"), step=step)
+    assert [seen is batch for seen, batch in zip(step.seen, batches)] == [True] * 5 + [False] * 2
+    assert step.seen[6]["name"] == "b" and torch.equal(step.seen[6]["img"], batches[6]["img"])
+    assert "to_gpu_ms" in timing.parse_line(timing.TIMER.report("STEP_TIMING", epoch=1))[1]   # Step moves nothing
 
 
 TAGS = ("STARTUP", "STEP_TIMING", "EVAL_TIMING", "COMPILED")

@@ -12,6 +12,17 @@ a contract: `TAG key=value ...`, no spaces inside a value, `_ms` milliseconds, `
     EVAL_TIMING  once per evaluation (rank 0): medians over the measured batches
     STARTUP      once, after the first epoch: seconds from POSE3D_T0 to each start-up mark of rank 0
     COMPILED     which modules run through torch.compile, and how many graphs dynamo has built
+
+What the parts hold:
+  - to_gpu: on a measured step the trainer moves the batch's tensors to the device itself, under `to_gpu` and inside
+    `forward`, before the step module runs (engine/trainer.py, train_epoch). Under DDP the move would otherwise happen
+    in DDP's own forward, before _compute_loss, and land in head. Since to_gpu and backbone both sit inside forward,
+    head = forward - to_gpu - backbone, and other = wall - (data + to_gpu + backbone + head + backward + optim).
+  - head: under DDP it still holds DDP's per-forward work other than the input move (buffer broadcast, hooks).
+  - net (EVAL_TIMING, the grid models): their encoder is model.net.encoder, so net_ms contains backbone_ms.
+  - ms_per_img (EVAL_TIMING) is the time of all batches after the first, measured ones and their synchronisations
+    included; an evaluation with fewer than 2 x N batches has every batch after the first measured, so there it is
+    the synchronised time.
 """
 
 import contextlib
@@ -62,6 +73,11 @@ class StepTimer:
     @property
     def enabled(self) -> bool:
         return self.every > 0
+
+    @property
+    def measuring(self) -> bool:
+        """Whether the open step is a measured one."""
+        return self._kind == "measured"
 
     def _reset(self):
         self._steps = 0
@@ -187,7 +203,7 @@ def configure(every: int, device) -> None:
 
 def section(name: str):
     """Time the block as part `name` of the measured step (repeated entries add up); a null context otherwise."""
-    if TIMER._kind != "measured":
+    if not TIMER.measuring:
         return _INERT
     return TIMER._section(name)
 

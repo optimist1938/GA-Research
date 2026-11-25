@@ -96,6 +96,16 @@ def should_evaluate(epoch: int, n_epochs: int, cfg) -> bool:
     return epoch == 0 or epoch + 1 == n_epochs or (epoch + 1) % every == 0
 
 
+def _moved_if_measured(data, cfg):
+    """On a measured step (--step_timing), the batch's tensors moved to the device here, under to_gpu, in a new dict.
+    Under DDP the step module would move them inside its own forward, before _compute_loss's moves (which then do
+    nothing), and the copy would be counted in head. Any other step gets `data` itself."""
+    if not TIMER.measuring:
+        return data
+    with section("to_gpu"):
+        return {key: value.to(cfg.device) if torch.is_tensor(value) else value for key, value in data.items()}
+
+
 def train_epoch(model, loader, optimizer, criterion, cfg, step=None, ema=None, first_epoch=False):
     """One epoch (the first --bench_steps steps of it); with --step_timing the steps are timed (engine/timing.py),
     and the first step of the session's first epoch is marked for STARTUP and followed by a COMPILED line."""
@@ -116,9 +126,10 @@ def train_epoch(model, loader, optimizer, criterion, cfg, step=None, ema=None, f
     for batch_i, data in enumerate(TIMER.batches(tqdm(loader, disable=not is_main() or cfg.run.platform == "kaggle"))):
         optimizer.zero_grad(set_to_none=True)
 
-        with section("forward"), torch.autocast(device_type, dtype=amp_dtype or torch.float32,
-                                                 enabled=amp_dtype is not None):
-            loss = step(data)
+        with section("forward"):
+            data = _moved_if_measured(data, cfg)
+            with torch.autocast(device_type, dtype=amp_dtype or torch.float32, enabled=amp_dtype is not None):
+                loss = step(data)
 
         with section("backward"):
             if scaler is not None:
