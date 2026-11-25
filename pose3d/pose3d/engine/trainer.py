@@ -19,7 +19,7 @@ from pose3d.datasets.symsol import SHAPE_SETS
 from pose3d.engine.likelihood import LOG_UNIFORM, symsol_log_likelihood
 from pose3d.engine.metrics import acc_at, calculate_evaluation_metrics, macro_metrics
 from pose3d.engine.sym_eval import final_sym_evaluation, out_dir, run_name
-from pose3d.engine.timing import TIMER, clock, compiled_line, epoch_line, mark, section, startup_line
+from pose3d.engine.timing import TIMER, clock, compiled_line, emit, epoch_line, mark, section, startup_line
 from pose3d.engine.tracking import log_offline_sync
 
 
@@ -160,7 +160,7 @@ def train_epoch(model, loader, optimizer, criterion, cfg, step=None, ema=None, f
         if TIMER.enabled and first_epoch and batch_i == 0:
             mark("first_step")
             if is_main():
-                print(compiled_line(model, "train"), flush=True)
+                emit(compiled_line(model, "train"))
         if cfg.run.bench_steps and batch_i + 1 >= cfg.run.bench_steps:
             break
 
@@ -210,12 +210,21 @@ def save_epoch_checkpoint(model, optimizer, scheduler, ema, cfg, next_epoch: int
     return target
 
 
+def _restore_rng(state, device) -> None:
+    """The generators of a per-epoch checkpoint: the CPU one, and on a GPU the CUDA ones. Those are one per GPU the
+    saving session saw; a session with fewer GPUs restores the first ones (torch raises IndexError past its last)."""
+    torch.set_rng_state(state["torch_rng"].cpu())
+    if device.type == "cuda" and state.get("cuda_rng"):
+        cuda = state["cuda_rng"][:torch.cuda.device_count()]
+        torch.cuda.set_rng_state_all([s.cpu() for s in cuda])
+
+
 def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run, cfg):
     """Train, then score; returns the model that was evaluated (the EMA copy with --ema)."""
     n_epochs = cfg.train.n_epochs
     step = build_step(model, criterion, cfg)
     if TIMER.enabled and is_main():
-        print(compiled_line(model, "build"), flush=True)
+        emit(compiled_line(model, "build"))
     # BatchNorm running statistics are averaged too (use_buffers), so the EMA copy is
     # evaluated with statistics that match its weights.
     ema = (AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(cfg.train.ema_decay), use_buffers=True)
@@ -234,9 +243,7 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
         start = int(state["next_epoch"])
         if cfg.run.epoch_checkpoint and is_main():
             # Rank 0 goes on with the draws it would have made; without the flag the generators are as before.
-            torch.set_rng_state(state["torch_rng"].cpu())
-            if cfg.device.type == "cuda" and state.get("cuda_rng"):
-                torch.cuda.set_rng_state_all([s.cpu() for s in state["cuda_rng"]])
+            _restore_rng(state, cfg.device)
         print(f"RESUMED from {cfg.run.resume_from} at epoch {start + 1} / {n_epochs}", flush=True)
     end = min(n_epochs, cfg.run.stop_after_epoch) if cfg.run.stop_after_epoch else n_epochs
     session_start, longest_epoch = time.time(), 0.0
@@ -253,7 +260,7 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
         if TIMER.enabled:
             line = TIMER.report("STEP_TIMING", epoch=i + 1)     # on every rank: data_max_ms is reduced over them
             if is_main():
-                print(line, flush=True)
+                emit(line)
         sync_buffers(model)   # rank 0's BatchNorm statistics, so every shard is scored alike
         if ema is not None:
             sync_buffers(ema)
@@ -275,7 +282,7 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
             mre = np.median(err).__float__()
             macro = macro_metrics(err, cls) if cls is not None else None
             if TIMER.enabled and first_evaluation and is_main():
-                print(compiled_line(eval_model, "eval"), flush=True)
+                emit(compiled_line(eval_model, "eval"))
             first_evaluation = False
         else:
             mre, macro = None, None
@@ -324,11 +331,11 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
             log_offline_sync(run, cfg, step=i, metrics=metrics)
         longest_epoch = max(longest_epoch, time.time() - t0)
         if TIMER.enabled and is_main():
-            print(epoch_line(i + 1, train_s, val_loss_s, eval_s, clock() - epoch_start), flush=True)
+            emit(epoch_line(i + 1, train_s, val_loss_s, eval_s, clock() - epoch_start))
         if TIMER.enabled and i == start:
             mark("epoch1")
             if is_main():
-                print(startup_line(), flush=True)
+                emit(startup_line())
         if cfg.run.segment_hours and i + 1 < end:
             # Rank 0 decides and every rank follows, so all processes leave the loop at the same epoch.
             stop = torch.tensor([float(time.time() - session_start + longest_epoch > cfg.run.segment_hours * 3600)],

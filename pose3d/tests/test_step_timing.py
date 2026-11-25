@@ -124,6 +124,38 @@ def test_report_round_trips():
         "COMPILED", {"point": "train", "modules": "vector_field,condition_head", "unique_graphs": -1.0})
 
 
+def test_parse_line_ignores_a_tail_glued_on_after_a_space():
+    """Another rank's output landing after a timing line ends its fields; the fields before it are kept."""
+    assert timing.parse_line("STEP_TIMING epoch=2 wall_ms=12.5 [rank1]: Recompiling function forward a=b") == (
+        "STEP_TIMING", {"epoch": 2.0, "wall_ms": 12.5})
+
+
+class Writes:
+    """sys.stdout that records each write call (and its flushes) and passes it on."""
+
+    def __init__(self, inner):
+        self.inner, self.calls, self.flushes = inner, [], 0
+
+    def write(self, text):
+        self.calls.append(text)
+        return self.inner.write(text)
+
+    def flush(self):
+        self.flushes += 1
+        self.inner.flush()
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+
+def test_a_timing_line_is_one_write_and_a_flush(monkeypatch):
+    """print writes the text and the newline apart: another rank's output could land between them."""
+    out = Writes(sys.stdout)
+    monkeypatch.setattr(sys, "stdout", out)
+    timing.emit("STEP_TIMING epoch=1 wall_ms=2.000")
+    assert out.calls == ["STEP_TIMING epoch=1 wall_ms=2.000\n"] and out.flushes == 1
+
+
 def build(flags):
     torch.manual_seed(0)
     cfg = parse_args(["--path_to_datasets=/tmp", "--encoder", "resnet50", "--no-pretrained_backbone",
@@ -242,9 +274,15 @@ def _run_trainer(root, *flags):
 
 def test_trainer_prints_one_line_per_epoch(capsys, monkeypatch, root):  # noqa: F811
     monkeypatch.setenv("POSE3D_T0", str(time.time()))
+    out = Writes(sys.stdout)
+    monkeypatch.setattr(sys, "stdout", out)
     _run_trainer(root, "--step_timing", "1", "--n_epochs", "3", "--eval_every", "5")
     assert timing.TAGS == TAGS
     ours = [line for line in capsys.readouterr().out.splitlines() if line.split()[:1] and line.split()[0] in TAGS]
+    # Every timing line, of the trainer and of the evaluation, is one write of the line and its newline.
+    written = [text for text in out.calls if text.split()[:1] and text.split()[0] in TAGS]
+    assert all(text.endswith("\n") and text.count("\n") == 1 for text in written)
+    assert [text[:-1] for text in written] == ours
     rows = [timing.parse_line(line) for line in ours]
     assert all(rows) and not any("nan" in line for line in ours)
     by_tag = {tag: [row for t, row in rows if t == tag] for tag in TAGS}

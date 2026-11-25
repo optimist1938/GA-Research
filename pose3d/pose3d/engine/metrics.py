@@ -8,7 +8,7 @@ from image2sphere.so3_utils import rotation_error
 from tqdm import tqdm
 
 from pose3d.engine.distributed import gather_errors, is_main
-from pose3d.engine.timing import TIMER, section
+from pose3d.engine.timing import TIMER, emit, section
 from pose3d.geometry.quaternion import project_multivector_to_rotor, unit_quaternion_to_matrix
 
 
@@ -184,7 +184,7 @@ def _timed_batches(loader, n_samples):
         TIMER.end_step(images=len(batch["img"]))
     line = TIMER.report("EVAL_TIMING", n_samples=n_samples)      # on every rank: the counts are reduced over them
     if is_main():
-        print(line, flush=True)
+        emit(line)
 
 
 def _evaluation_fields(model, loader, cfg, n_samples, fields, progress):

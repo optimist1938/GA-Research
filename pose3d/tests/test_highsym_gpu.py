@@ -112,17 +112,31 @@ def test_persistent_workers_draw_once(root, tmp_path, monkeypatch):  # noqa: F81
 
 
 def test_stale_directory_is_rebuilt_or_refused(root, tmp_path):  # noqa: F811
+    """A DDP rank only loads what the parent prepared and refuses a stale split; a single process prepares the
+    directory itself, so it rebuilds it."""
     pre = f"--highsym_preload_dir={tmp_path / 'pre'}"
     _, small = _both(root, pre, "--bench_eval_images", "1")
     _, full = _both(root, pre)
     out = highsym_gpu.prepare(small)
     assert np.load(f"{out}/val.u8.npy").shape[0] == 2
+    full.world_size, full.rank = 2, 0
     with pytest.raises(ValueError, match="does not hold"):
         highsym_gpu.loaders(full)
-    highsym_gpu.prepare(full)
-    assert np.load(f"{out}/val.u8.npy").shape[0] == 10
+    assert np.load(f"{out}/val.u8.npy").shape[0] == 2
+    full.world_size = 1
     _, val = highsym_gpu.loaders(full)
+    assert np.load(f"{out}/val.u8.npy").shape[0] == 10
     assert sum(len(b["img"]) for b in val) == 10
+
+
+def test_an_explicit_empty_directory_is_prepared_in_a_single_process(root, tmp_path):  # noqa: F811
+    """--highsym_preload_dir is read from and written to: on one GPU nobody else prepares it."""
+    pre = tmp_path / "pre"
+    pre.mkdir()
+    _, fast = _both(root, f"--highsym_preload_dir={pre}")
+    train, val = create_dataloaders(fast)
+    assert [sum(len(b["img"]) for b in loader) for loader in (train, val)] == [20, 10]
+    assert (pre / "train.u8.npy").exists() and (pre / "val.u8.npy").exists()
 
 
 def test_default_directory_falls_back_when_shm_is_small(root, monkeypatch):  # noqa: F811

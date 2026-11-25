@@ -56,12 +56,46 @@ def run(tmp_path, monkeypatch, n_epochs, extra=()):
     return {k: v.clone() for k, v in model.state_dict().items()}
 
 
+# Bit for bit only with num_workers=0, as here. With persistent workers (every recipe, and GpuBatches(persistent=True))
+# a DataLoader draws its base seed when its first iterator is made: the resumed session's first epoch draws one that
+# the straight run did not draw at that epoch, so from there the run is a statistically equivalent continuation, not
+# the same one.
 def test_resume_continues_bit_for_bit(tmp_path, monkeypatch):
     straight = run(tmp_path, monkeypatch, 2)
     assert not list(tmp_path.iterdir())
     run(tmp_path, monkeypatch, 2, ["--epoch_checkpoint", "--stop_after_epoch", "1"])
     resumed = run(tmp_path, monkeypatch, 2, ["--epoch_checkpoint", f"--resume_from={tmp_path}/ck.latest.pth"])
     assert all(torch.equal(straight[k], resumed[k]) for k in straight)
+
+
+def test_resume_on_fewer_gpus_restores_the_first_cuda_states(tmp_path, monkeypatch):
+    """A checkpoint saved by a session with 4 GPUs resumes on a machine with 2 (no GPU here: the device count and the
+    setters are stand-ins, the setter raising IndexError past the last device as torch's does)."""
+    run(tmp_path, monkeypatch, 2, ["--epoch_checkpoint", "--stop_after_epoch", "1"])
+    state = torch.load(tmp_path / "ck.latest.pth", weights_only=False)
+    state["cuda_rng"] = [torch.full((16,), k, dtype=torch.uint8) for k in range(4)]
+    restored = []
+
+    def set_rng_state(new_state, device="cuda"):
+        index = device if isinstance(device, int) else torch.device(device).index or 0
+        if index >= torch.cuda.device_count():
+            raise IndexError("list index out of range")
+        restored.append((index, int(new_state[0])))
+
+    def set_rng_state_all(new_states):
+        for index, new_state in enumerate(new_states):
+            set_rng_state(new_state, index)
+
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 2)
+    monkeypatch.setattr(torch.cuda, "set_rng_state", set_rng_state)
+    monkeypatch.setattr(torch.cuda, "set_rng_state_all", set_rng_state_all)
+    with torch.random.fork_rng(devices=[]):                                   # the test's own generator is kept
+        trainer._restore_rng(state, torch.device("cuda"))
+        assert torch.equal(torch.get_rng_state(), state["torch_rng"])
+        assert restored == [(0, 0), (1, 1)]
+        restored.clear()
+        trainer._restore_rng({**state, "cuda_rng": state["cuda_rng"][:1]}, torch.device("cuda"))   # fewer saved
+        assert restored == [(0, 0)]
 
 
 def test_checkpoint_is_written_atomically(tmp_path, monkeypatch):

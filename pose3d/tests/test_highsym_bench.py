@@ -48,12 +48,71 @@ def test_labels():
     labels = [c["label"] for c in configs("d2-i2s", 4, 150, 128, 2)]
     assert labels == ["base", "preload_gpu", "workers1", "workers2", "workers8", "one_gpu", "no_syncbn", "no_compile",
                       "no_autocast", "freeze_unused"]
+    assert labels == [c["label"] for c in configs("d2-i2s", 4, 150, 128, 2, native_bf16=True)]
+    # Without native bf16 the backbone runs in full precision with --backbone_bf16 or without: no no_autocast.
+    assert [c["label"] for c in configs("d2-i2s", 4, 150, 128, 2, native_bf16=False)] == [
+        "base", "preload_gpu", "workers1", "workers2", "workers8", "one_gpu", "no_syncbn", "no_compile", "freeze_unused"]
     assert "one_gpu" not in [c["label"] for c in configs("d2-dit", 1, 150, 128, 2)]
     assert "no_syncbn" not in [c["label"] for c in configs("d2-dit", 1, 150, 128, 2)]
     assert "freeze_unused" not in [c["label"] for c in configs("d2-gatr_cos", 4, 150, 128, 2)]
     assert configs("synthetic", 4, 150, 128, 2) == []
     with pytest.raises(ValueError):
         configs("d3", 4, 150, 128, 2)
+
+
+def test_no_autocast_is_a_change_only_where_bf16_is_native(monkeypatch):
+    """On a GPU without native bf16 (and the recipe's fp16 fallback off) the backbone autocast is off either way."""
+    from pose3d.models.clifford_flow import backbone_autocast_dtype
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda device=None: (7, 5))         # a T4
+    assert backbone_autocast_dtype("cuda", True, False) is backbone_autocast_dtype("cuda", False, False) is None
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda device=None: (8, 9))         # an L4
+    assert backbone_autocast_dtype("cuda", True, False) is torch.bfloat16
+
+
+def test_the_bench_detects_native_bf16_with_the_models_test(monkeypatch, tmp_path, capsys):
+    """False on the CPU; on a GPU the models' own test (from sm_80 on). On the CPU no_autocast is not run."""
+    assert highsym_bench.native_bf16() is False and not torch.cuda.is_available()
+    highsym_bench.main(["--series", "d2-dit", "--root", "/x", "--out", str(tmp_path), "--dry_run"])
+    commands = [line for line in capsys.readouterr().out.splitlines() if " -m pose3d " in line]
+    assert len(commands) == len(configs("d2-dit", 1, 150, 128, 2, native_bf16=False))
+    assert not any("--no-backbone_bf16" in line for line in commands)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    for capability, native in (((7, 5), False), ((8, 0), True), ((8, 9), True)):
+        monkeypatch.setattr(torch.cuda, "get_device_capability", lambda device=None, c=capability: c)
+        assert highsym_bench.native_bf16() is native
+
+
+def test_compare_to_names_the_label_of_a_single_change():
+    """Dropping --torch_compile also turns the backbone autocast off for dit, i2s and wignerd (models._speed): where
+    bf16 is native, no_compile is read against no_autocast. Elsewhere, and for every other label, against base."""
+    for native in (True, False):
+        for model in MODELS:
+            for c in configs(f"d2-{model}", 4, 150, 128, 3, native_bf16=native):
+                both = native and model != "gatr_cos" and c["label"] == "no_compile"
+                assert c["compare_to"] == ("no_autocast" if both else "base"), (native, model, c["label"])
+        assert {c["compare_to"] for c in configs("d1", 4, 150, 128, 3, native_bf16=native)} == {"base"}
+
+
+def test_compare_to_differs_by_one_speed_option():
+    from pose3d.models import _speed
+    for model in ("dit", "i2s", "wignerd"):
+        rows = {c["label"]: c for c in configs(f"d2-{model}", 4, 150, 128, 3, native_bf16=True)}
+        speed = {label: _speed(parse_args(["--path_to_datasets=/tmp", *c["flags"]])) for label, c in rows.items()}
+        against = speed[rows["no_compile"]["compare_to"]]
+        assert {key for key, value in speed["no_compile"].items() if against[key] != value} == {"compile"}
+        assert {key for key, value in speed["no_compile"].items() if speed["base"][key] != value} == {
+            "compile", "backbone_bf16"}
+
+
+def test_the_workers_entry_with_the_default_count_is_bases_repeat():
+    """workers<K> with K the default count is base's command, kept as its noise repeat."""
+    for workers in (1, 2, 8):
+        rows = configs("d2-dit", 4, 150, 128, workers)
+        assert {c["label"]: c["repeat_of"] for c in rows if c["repeat_of"]} == {f"workers{workers}": "base"}
+        repeat = next(c for c in rows if c["repeat_of"])
+        assert repeat["flags"] == next(c for c in rows if c["label"] == "base")["flags"]
+    assert not any(c["repeat_of"] for c in configs("d2-dit", 4, 150, 128, 3))
+    assert not any(c["repeat_of"] for c in configs("d1", 4, 150, 128, 2))
 
 
 def test_one_gpu_keeps_the_per_gpu_batch():
@@ -233,6 +292,7 @@ def test_a_failing_config_does_not_stop_the_series(tmp_path, monkeypatch, capsys
                         "dit", "--extra", "--no-ddp"])
     rows = json.loads((out / "bench.json").read_text())
     assert [(r["model"], r["label"], r["rc"]) for r in rows] == [("gatr_cos", "base", 1), ("dit", "base", 0)]
+    assert [(r["compare_to"], r["repeat_of"]) for r in rows] == [("base", None)] * 2
     assert "exit code 1" in rows[0]["error"] and "RuntimeError: the field broke" in rows[0]["error"]
     assert rows[1]["error"] is None and rows[1]["wall_s"] >= 0
     assert rows[1]["flags"][-1] == "--no-ddp" and "--step_timing" in rows[1]["flags"]
@@ -370,14 +430,47 @@ def test_only_must_match_a_configuration(tmp_path):
 
 
 def test_the_training_environment(tmp_path, monkeypatch):
-    monkeypatch.setenv("POSE3D_T0", "1.0")
     monkeypatch.setenv("POSE3D_PRELOAD_DIR", "/elsewhere")
     env = highsym_bench.environment(tmp_path, n_gpus=2, preload_dir="/dev/shm/pose3d_highsym_bench_7")
     assert env["TORCH_LOGS"] == "recompiles" and env["POSE3D_OUT_DIR"] == str(tmp_path)
     assert env["WANDB_MODE"] == "offline" and env["POSE3D_PRELOAD_DIR"] == "/dev/shm/pose3d_highsym_bench_7"
     assert env["OMP_NUM_THREADS"] == str(max(1, os.cpu_count() // 2)) and env["PYTHONUNBUFFERED"] == "1"
     assert env["PYTORCH_CUDA_ALLOC_CONF"] == "expandable_segments:True" and env["PACKED_MMAP"] == "1"
-    assert "POSE3D_T0" not in env                       # each configuration's start-up counts from its own start
+
+
+def test_each_configuration_counts_its_start_up_from_its_start(tmp_path, monkeypatch, preloads):
+    """POSE3D_T0 is set when the bench starts the configuration (train.main keeps it), so STARTUP holds the first
+    process's interpreter start and imports; a value in the bench's own environment is not passed on."""
+    monkeypatch.setenv("POSE3D_T0", "1.0")
+    fake = "import os, time\nprint('T0', os.environ['POSE3D_T0'], time.time())\n"
+    monkeypatch.setattr(highsym_bench, "TRAINER", [sys.executable, "-c", fake])
+    out = tmp_path / "out"
+    before = time.time()
+    highsym_bench.main(["--series", "d1", "--root", str(tmp_path), "--out", str(out), "--only", "gatr_cos", "dit"])
+    starts = []
+    for model in ("gatr_cos", "dit"):
+        line = next(line for line in (out / f"bench_{model}_base.log").read_text().splitlines() if line.startswith("T0 "))
+        t0, child_now = map(float, line.split()[1:])
+        assert before <= t0 <= child_now
+        starts.append(t0)
+    assert starts[0] < starts[1]
+
+
+def test_every_entry_holds_the_host(tmp_path, monkeypatch, preloads):
+    """The same `host` on every entry of bench.json, the synthetic one included: hardware and code identity."""
+    monkeypatch.setenv("POSE3D_COMMIT", "abc1234")
+    monkeypatch.setattr(highsym_bench, "TRAINER", [sys.executable, "-c", FAKE_TRAINER])
+    monkeypatch.setattr(highsym_bench, "SYNTHETIC", [sys.executable, "-c", FAKE_TIME_MODELS])
+    out = tmp_path / "out"
+    highsym_bench.main(["--series", "d1", "--root", str(tmp_path), "--out", str(out), "--only", "wignerd", "i2s",
+                        "--synthetic"])
+    rows = json.loads((out / "bench.json").read_text())
+    assert [r["label"] for r in rows] == ["base", "base", "synthetic"]
+    assert rows[0]["host"] == rows[1]["host"] == rows[2]["host"] == {
+        "n_gpus": torch.cuda.device_count(), "gpus": [], "n_cpus": os.cpu_count(), "torch": torch.__version__,
+        "native_bf16": False, "commit": "abc1234"}
+    monkeypatch.delenv("POSE3D_COMMIT")
+    assert highsym_bench.host(True) == {**rows[0]["host"], "native_bf16": True, "commit": None}
 
 
 def test_the_preload_base(monkeypatch, tmp_path):
@@ -495,6 +588,50 @@ def test_bench_kernel_refuses(tmp_path, extra):
     with pytest.raises(SystemExit):
         make_speed_kernel.main(["--kind", "bench", "--owner", "saudic", "--accel", "t4x2", "--out", str(tmp_path),
                                 "--code", "stub", *extra])
+
+
+@pytest.mark.parametrize("accel,only", [("t4x2", ["base", "bsae"]),          # a typo
+                                        ("t4x2", ["no_autocast"]),           # a T4 has no native bf16
+                                        ("rtx", ["one_gpu"]),                # one GPU
+                                        ("l4x4", ["wignerd"])])              # not a model of d2-dit
+def test_bench_kernel_refuses_an_only_that_matches_nothing(tmp_path, capsys, accel, only):
+    with pytest.raises(SystemExit):
+        make_speed_kernel.main(["--kind", "bench", "--series", "d2-dit", "--owner", "saudic", "--accel", accel,
+                                "--out", str(tmp_path), "--code", "stub", "--only", *only, "--tag", "x"])
+    err = capsys.readouterr().err
+    assert f"--only {only[-1]} matches no configuration" in err and "base, preload_gpu, workers1" in err
+    assert "models: dit" in err and not (tmp_path / "kernel-metadata.json").exists()
+
+
+def test_bench_kernel_accepts_the_labels_of_its_accelerator(tmp_path):
+    assert set(make_speed_kernel.NATIVE_BF16) == set(make_speed_kernel.ACCEL)
+    for accel, only in (("l4x4", ["no_autocast", "one_gpu"]), ("t4x2", ["dit", "one_gpu"]), ("rtx", ["no_autocast"])):
+        make_speed_kernel.main(["--kind", "bench", "--series", "d2-dit", "--owner", "saudic", "--accel", accel,
+                                "--out", str(tmp_path / accel), "--code", "stub", "--only", *only, "--tag", "x"])
+
+
+def test_bench_cell_passes_the_archives_commit(tmp_path, monkeypatch):
+    """The cell that runs the bench gives it the short commit of the code archive as POSE3D_COMMIT."""
+    monkeypatch.setattr(make_speed_kernel, "code_archive", lambda: ("", "abc1234"))
+    kernel = make_speed_kernel.main(["--kind", "bench", "--series", "synthetic", "--owner", "saudic", "--accel", "t4x2",
+                                     "--out", str(tmp_path / "kernel")])
+    meta = json.loads((kernel / "kernel-metadata.json").read_text())
+    cell = "".join(json.loads((kernel / meta["code_file"]).read_text())["cells"][-1]["source"])
+    working = tmp_path / "working"
+    working.mkdir()
+    started = []
+
+    def popen(cmd, env, **kwargs):
+        started.append(env)
+        return SimpleNamespace(stdout=iter(()), wait=lambda: 0)
+
+    monkeypatch.chdir(tmp_path)                                              # restored after the cell's own chdir
+    namespace = dict(P=str(Path(highsym_bench.__file__).parents[1]), ARGS=["--series", "synthetic"], os=os,
+                     shutil=shutil, sys=sys, time=time,
+                     subprocess=SimpleNamespace(Popen=popen, PIPE=subprocess.PIPE, STDOUT=subprocess.STDOUT))
+    exec(compile(cell.replace("/kaggle/working", str(working)), "bench", "exec"), namespace)
+    (env,) = started
+    assert env["POSE3D_COMMIT"] == "abc1234" and env["PYTHONUNBUFFERED"] == "1"
 
 
 def test_canary_cell_keeps_its_report_when_a_block_fails(tmp_path, monkeypatch, capsys):

@@ -106,7 +106,8 @@ class RunConfig:
     step_timing: int = 0
     # End every training epoch after this many steps (short timing runs; the evaluations run as usual). 0: off.
     bench_steps: int = 0
-    # Benchmark mode: images of the evaluation timed after the benchmark steps. 0: not timed.
+    # --dataset pascal_highsym only (other datasets ignore it): keep the first this many validation images of each
+    # variant (short timing runs). 0: the whole validation set.
     bench_eval_images: int = 0
     # End this session after this epoch (a planned segment of a run longer than one Kaggle session), saving the
     # per-epoch checkpoint; the next session continues with --resume_from. 0: train to n_epochs.

@@ -6,14 +6,22 @@ synchronised at both edges of each of its parts, so a part is the device's time 
 other steps only read the clock at their two ends.
 
 The lines below are parsed back by `parse_line` (a later script reads them from the Kaggle logs), so their format is
-a contract: `TAG key=value ...`, no spaces inside a value, `_ms` milliseconds, `_s` and start-up marks seconds.
+a contract: `TAG key=value ...`, no spaces inside a value, `_ms` milliseconds, `_s` and start-up marks seconds. Each
+is written by `emit` in one write of the line and its newline, then flushed (print writes the newline apart, and another
+rank's output, TORCH_LOGS' on stderr, could land between them); `parse_line` reads the key=value words up to the first
+word without `=`, so output glued on after the line, past a space, is ignored.
 
     STEP_TIMING  once per training epoch (rank 0): medians over the measured steps
     EVAL_TIMING  once per evaluation (rank 0): medians over the measured batches
     STARTUP      once, after the first epoch: seconds from POSE3D_T0 to each start-up mark of rank 0
-    COMPILED     which modules run through torch.compile, and how many graphs dynamo has built
+    COMPILED     the modules Module.compile() was applied to, and how many graphs dynamo has built
     EPOCH_TIMING once per epoch (rank 0): seconds of its training, its validation loss and its evaluation (0 when the
                  epoch is not evaluated) and of the whole epoch
+
+COMPILED's modules= does not prove compiled execution: it lists the modules whose _compiled_call_impl is set, and that
+attribute stays when dynamo hits its recompile limit and runs them eager. That nothing fell back to eager is concluded
+from unique_graphs and from the bench's `recompiles` count and `hit_recompile_limit` (scripts/highsym_bench.py), not
+from modules=.
 
 What the parts hold:
   - to_gpu: on a measured step the trainer moves the batch's tensors to the device itself, under `to_gpu` and inside
@@ -33,6 +41,7 @@ import itertools
 import operator
 import os
 import statistics
+import sys
 import time
 
 import torch
@@ -218,9 +227,16 @@ def _line(tag: str, **fields) -> str:
     return " ".join([tag, *(f"{key}={_format(value)}" for key, value in fields.items())])
 
 
+def emit(line: str) -> None:
+    """Print a timing line: one write of the line and its newline, then a flush."""
+    sys.stdout.write(line + "\n")
+    sys.stdout.flush()
+
+
 def parse_line(line: str, tags=TAGS):
     """(tag, {key: value}) of a line made here (or of another `TAG key=value ...` line whose tag is in `tags`), with
-    every value that reads as a number a float; None for any other line."""
+    every value that reads as a number a float; None for any other line. The fields end at the first word without
+    `=`: the rest of the line (another process's output glued on) is ignored."""
     words = line.split()
     if not words or words[0] not in tags:
         return None
@@ -228,7 +244,7 @@ def parse_line(line: str, tags=TAGS):
     for word in words[1:]:
         key, sep, value = word.partition("=")
         if not sep:
-            return None
+            break
         try:
             fields[key] = float(value)
         except ValueError:
@@ -237,8 +253,10 @@ def parse_line(line: str, tags=TAGS):
 
 
 def mark(name: str) -> None:
-    """Start-up mark `name`: seconds since POSE3D_T0, which train.main sets first thing. Under --ddp the parent sets
-    it before torchrun re-executes the command, so the ranks count from the parent's start."""
+    """Start-up mark `name`: seconds since POSE3D_T0, which train.main sets first thing unless its environment holds
+    it (scripts/highsym_bench.py sets it when it starts the process, so the interpreter's start and the imports count).
+    Under --ddp the parent sets it before torchrun re-executes the command, so the ranks count from the parent's
+    start."""
     _marks[name] = _now() - float(os.environ["POSE3D_T0"])
 
 
@@ -316,8 +334,9 @@ def _unique_graphs() -> int:
 
 
 def compiled_line(model, point: str) -> str:
-    """COMPILED point=<point> modules=<the modules of `model` that Module.compile() compiled, comma-separated; empty
-    when none> unique_graphs=<dynamo's count, -1 when unknown>."""
+    """COMPILED point=<point> modules=<the modules of `model` Module.compile() was applied to, comma-separated; empty
+    when none> unique_graphs=<dynamo's count, -1 when unknown>. modules= is not proof of compiled execution (see the
+    module docstring)."""
     names = [name or "model" for name, module in model.named_modules()
              if getattr(module, "_compiled_call_impl", None) is not None]
     return _line("COMPILED", point=point, modules=",".join(names), unique_graphs=_unique_graphs())

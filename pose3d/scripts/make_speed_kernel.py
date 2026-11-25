@@ -11,9 +11,10 @@ kinds
           a failing block (a missing dataset included) is recorded as <block>_error. Missing ResNet-50 weights stop
           the kernel at the dependency cell, with its message.
   bench   scripts/highsym_bench.py --series <series> --root <the mounted dataset> --out /kaggle/working (bench.json and
-          one log per configuration); --steps, --images, --timing_every, --timeout, --only and --synthetic are passed
-          on. --tag <text> is appended to the slug, and --only needs one: two parts of one series pushed from one
-          account must not share the kernel id.
+          one log per configuration), with POSE3D_COMMIT the short commit of the code archive; --steps, --images,
+          --timing_every, --timeout, --only and --synthetic are passed on. Each name of --only must match a label or
+          a model of the series on this accelerator (checked here, not on Kaggle). --tag <text> is appended to the
+          slug, and --only needs one: two parts of one series pushed from one account must not share the kernel id.
 
 The cells are make_sym_kernel.py's (CUDA and the expected GPUs, the RES monitor, the committed code as a git archive of
 HEAD, the offline wheels and the ImageNet weights) plus one of this kind; the code and the wheels are removed from the
@@ -26,12 +27,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from highsym_bench import EVERY, IMAGES, SERIES, STEPS, TIMEOUT  # noqa: E402
+from highsym_bench import EVERY, IMAGES, SERIES, STEPS, TIMEOUT, configs  # noqa: E402
 from make_sym_kernel import ACCEL as SYM_ACCEL  # noqa: E402
 from make_sym_kernel import CODE, DEPS, HEADER, IMAGE, OWN_DEPS, code_archive, notebook  # noqa: E402
 
 # machine_shape, competition that grants it, the GPUs a session must show (make_sym_kernel.ACCEL).
 ACCEL = {**SYM_ACCEL, "rtx": ("NvidiaRtxPro6000", ["arc-prize-2026-arc-agi-3"], 1, "RTX")}
+# Whether the accelerator's GPUs compute bf16 natively (sm_80 on; the T4 is sm_75): the bench runs no_autocast then.
+NATIVE_BF16 = {"t4x2": False, "l4x4": True, "rtx": True}
 DATASETS = ["syfry5suvzovvakmuj/ga-research-offline-deps"]
 DATASET = "high-symmetry-pascal3d"          # <owner>/<this>: the owner's private copy
 SLUG_MAX = 50                               # Kaggle's limit on a kernel's slug
@@ -112,6 +115,7 @@ shutil.rmtree('/kaggle/working/GA-Research', ignore_errors=True)   # the output 
 shutil.rmtree('/kaggle/working/wheels', ignore_errors=True)
 '''
 
+# Preceded by COMMIT = <the code archive's short commit> (main), which the bench stores in bench.json.
 BENCH = '''os.chdir(P)
 from pose3d.config import parse_args
 from pose3d.datasets.highsym import find_root
@@ -121,7 +125,7 @@ cmd = [sys.executable, '-u', 'scripts/highsym_bench.py', *ROOT, '--out', '/kaggl
 print(' '.join(cmd), flush=True)
 t0 = time.time()
 proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                        env={**os.environ, 'PYTHONUNBUFFERED': '1'})
+                        env={**os.environ, 'PYTHONUNBUFFERED': '1', 'POSE3D_COMMIT': COMMIT})
 for line in proc.stdout:
     print(line, end='', flush=True)
 rc = proc.wait()
@@ -165,6 +169,14 @@ def main(argv=None) -> Path:
         ap.error(f"--tag {a.tag!r}: letters, digits and dashes only")
 
     shape, competitions, n_gpus, gpu = ACCEL[a.accel]
+    if a.kind == "bench" and a.only:
+        # The series as the bench will build it on this accelerator (the labels do not depend on the workers).
+        todo = configs(a.series, n_gpus, a.steps, a.images, 1, a.timing_every, native_bf16=NATIVE_BF16[a.accel])
+        labels, models = dict.fromkeys(c["label"] for c in todo), dict.fromkeys(c["model"] for c in todo)
+        unknown = [name for name in a.only if name not in labels and name not in models]
+        if unknown:
+            ap.error(f"--only {' '.join(unknown)} matches no configuration of series {a.series} on {a.accel}; "
+                     f"labels: {', '.join(labels) or 'none'}; models: {', '.join(models) or 'none'}")
     slug = f"hsym-canary-{a.accel}" if a.kind == "canary" else f"hsym-bench-{a.series.replace('_', '-')}-{a.accel}"
     if a.tag:
         slug += f"-{a.tag.lower()}"
@@ -175,7 +187,8 @@ def main(argv=None) -> Path:
     wheels = json.loads((Path(__file__).parent / "kernel_assets" / "gatr_wheels.json").read_text())
     cells = [(BANNER + HEADER_BODY).format(title=slug, kind=a.kind, commit=commit, run=slug, n_gpus=n_gpus, gpu=gpu,
                                            args=args),
-             CODE.format(code=code), DEPS.format(wheels=wheels), CANARY if a.kind == "canary" else BENCH]
+             CODE.format(code=code), DEPS.format(wheels=wheels),
+             CANARY if a.kind == "canary" else f"COMMIT = {commit!r}\n{BENCH}"]
 
     a.out.mkdir(parents=True, exist_ok=True)
     meta = {"id": f"{a.owner}/{slug}", "title": slug, "code_file": f"{slug}.ipynb", "language": "python",

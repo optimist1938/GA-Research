@@ -167,10 +167,12 @@ def _load(cfg, out, name, device, count, shard=None):
 
 
 def loaders(cfg):
-    """(train, val) GpuBatches for cfg, reading the directory `prepare` wrote (cfg.data.highsym_preload_dir)."""
+    """(train, val) GpuBatches for cfg, reading the directory `prepare` wrote. A single process prepares it itself
+    (`prepare` keeps what is already stored there); a DDP rank reads cfg.data.highsym_preload_dir, which the parent
+    prepared before torchrun (engine/distributed.maybe_relaunch)."""
     device = torch.device("cpu") if cfg.device is None else torch.device(cfg.device)
     from pose3d.datasets.pascal import _num_workers
-    out = cfg.data.highsym_preload_dir or prepare(cfg)
+    out = prepare(cfg) if cfg.world_size == 1 else cfg.data.highsym_preload_dir or prepare(cfg)
     train_dataset, val_dataset = highsym_datasets(cfg)
     persistent, n_val = _num_workers(cfg) > 0, len(val_dataset)
     batch_size = cfg.per_gpu_batch_size

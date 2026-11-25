@@ -13,21 +13,33 @@ processes a configuration is recorded the same way. The bench is a child subreap
 and waits for whatever that configuration left below it (on a timeout the whole tree, torchrun's ranks included, and
 otherwise the ranks a dead torchrun agent orphaned), so the next one starts on free GPUs. It also owns the preload
 directory: each configuration gets POSE3D_PRELOAD_DIR=<base>/pose3d_highsym_bench_<bench pid> (base: /dev/shm with
-6 GB free, else the temporary directory), removed after it; nothing else is removed. After every configuration
-<out>/bench.json is rewritten (standard JSON: a measured nan or inf is null): one dict per configuration (label,
-model, flags, workers, rc, wall_s, error, the fields of parse_log, and `bench`: the numbers of the line
+6 GB free, else the temporary directory), removed after it; nothing else is removed. Each configuration starts with
+POSE3D_T0 set to the moment the bench starts it (train.main keeps it), so STARTUP counts its interpreter's start and
+imports too. After every configuration <out>/bench.json is rewritten (standard JSON: a measured nan or inf is null):
+one dict per configuration (label, model, compare_to, repeat_of, flags, workers, rc, wall_s, error, host, the fields
+of parse_log, and `bench`: the numbers of the line
 
     BENCH model=dit label=base step_ms=.. data_ms=.. to_gpu_ms=.. backbone_ms=.. head_ms=.. backward_ms=.. optim_ms=.. other_ms=.. eval_ms_per_img=.. final_ms_per_img=.. start_s=..
 
 printed after it). step_ms is plain_ms of the second epoch's STEP_TIMING (its unsynchronised steps) and the parts are
 from that line; eval_ms_per_img is ms_per_img of the last one-sample evaluation, final_ms_per_img of the
-multi-sample one; start_s is STARTUP's first_step. Not measured: nan in the line, null in bench.json.
+multi-sample one; start_s is STARTUP's first_step. Not measured: nan in the line, null in bench.json. `host` is the
+same on every entry: n_gpus, gpus (their names), n_cpus, torch (its version), native_bf16, and commit (POSE3D_COMMIT,
+which the kernel sets to the short commit of its code; null without it).
 
 series
   d1           the recipe (`base`) of each of the four models
   d2-<model>   one change at a time against the recipe: base, preload_gpu, workers1, workers2, workers8, one_gpu and
-               no_syncbn (several GPUs only), no_compile, no_autocast, freeze_unused (i2s and wignerd only)
+               no_syncbn (several GPUs only), no_compile, no_autocast (GPUs with native bf16 only: elsewhere the
+               backbone runs in full precision with --backbone_bf16 or without), freeze_unused (i2s and wignerd only)
   synthetic    no trainer run, scripts/time_models.py alone (what --synthetic adds after a series)
+
+`compare_to` is the label a configuration's difference is read against: base, except no_compile of dit, i2s and
+wignerd on a GPU with native bf16, read against no_autocast. Dropping their --torch_compile also turns the backbone
+autocast off (pose3d/models/__init__.py, _speed), so against base that row is two changes; without native bf16 the
+autocast is off in base too and it is one (gatr_cos's --no-gatr_compile is one change everywhere). The workers<K>
+whose K is the default count (default_workers) is the same command as base, kept on purpose as its noise repeat:
+`repeat_of` is "base" there and null elsewhere.
 
 --synthetic stores the TIMING lines of scripts/time_models.py in a last entry (label `synthetic`, key `synthetic`).
 
@@ -88,23 +100,24 @@ def recipe(model: str) -> list[str]:
     return MODEL[model] + TRAIN + SPEED[model] + HIGHSYM_DATA
 
 
-def _d2(model: str, n_gpus: int):
-    """(label, recipe flags, flags added) of series d2-<model>."""
+def _d2(model: str, n_gpus: int, native_bf16: bool):
+    """(label, recipe flags, flags added, compare_to) of series d2-<model>."""
     base = recipe(model)
-    yield "base", base, []
-    yield "preload_gpu", base, ["--highsym_preload", "gpu"]
+    yield "base", base, [], "base"
+    yield "preload_gpu", base, ["--highsym_preload", "gpu"], "base"
     for k in (1, 2, 8):
-        yield f"workers{k}", base, ["--num_workers", str(k)]
+        yield f"workers{k}", base, ["--num_workers", str(k)], "base"
     if n_gpus > 1:
-        yield "one_gpu", base, ["--num_gpus", "1", "--batch_size", str(BATCH // n_gpus)]    # DDP's batch per GPU
-        yield "no_syncbn", base, ["--no-sync_bn"]
+        yield "one_gpu", base, ["--num_gpus", "1", "--batch_size", str(BATCH // n_gpus)], "base"    # DDP's per GPU
+        yield "no_syncbn", base, ["--no-sync_bn"], "base"
     if model == "gatr_cos":
-        yield "no_compile", base, ["--no-gatr_compile"]
-    else:
-        yield "no_compile", [f for f in base if f != "--torch_compile"], []
-    yield "no_autocast", base, ["--no-backbone_bf16"]
+        yield "no_compile", base, ["--no-gatr_compile"], "base"
+    else:       # without --torch_compile the backbone autocast is off too (models._speed): no_autocast differs by compile
+        yield "no_compile", [f for f in base if f != "--torch_compile"], [], "no_autocast" if native_bf16 else "base"
+    if native_bf16:     # elsewhere the backbone runs in full precision with --backbone_bf16 or without
+        yield "no_autocast", base, ["--no-backbone_bf16"], "base"
     if model in ("i2s", "wignerd"):
-        yield "freeze_unused", base, ["--no-ddp_find_unused", "--i2s_freeze_unused"]
+        yield "freeze_unused", base, ["--no-ddp_find_unused", "--i2s_freeze_unused"], "base"
 
 
 def default_workers(n_cpus: int, n_gpus: int) -> int:
@@ -112,24 +125,40 @@ def default_workers(n_cpus: int, n_gpus: int) -> int:
     return max(2, min(6, (n_cpus - 2) // n_gpus))
 
 
-def configs(series: str, n_gpus: int, steps: int, images: int, workers: int, timing_every: int = EVERY) -> list[dict]:
-    """The configurations of `series` ({label, model, flags}); the flags are those of `python -m pose3d` without the
-    paths, the platform and the run name. A configuration that does not set the DataLoader workers itself runs with
-    `workers` per rank (one_gpu too: the same count per rank as base)."""
+def configs(series: str, n_gpus: int, steps: int, images: int, workers: int, timing_every: int = EVERY,
+            native_bf16: bool = True) -> list[dict]:
+    """The configurations of `series` ({label, model, flags, compare_to, repeat_of}); the flags are those of
+    `python -m pose3d` without the paths, the platform and the run name. A configuration that does not set the
+    DataLoader workers itself runs with `workers` per rank (one_gpu too: the same count per rank as base), so
+    workers<workers> repeats base. `native_bf16`: whether the GPUs compute bf16 natively (no_autocast only then)."""
     bench = [*BENCH, "--bench_steps", str(steps), "--bench_eval_images", str(images)]
     bench[bench.index("--step_timing") + 1] = str(timing_every)
     if series == "d1":
-        rows = [(model, "base", recipe(model), []) for model in MODELS]
+        rows = [(model, "base", recipe(model), [], "base") for model in MODELS]
     elif series.startswith("d2-") and series[3:] in MODELS:
-        rows = [(series[3:], label, flags, change) for label, flags, change in _d2(series[3:], n_gpus)]
+        rows = [(series[3:], *row) for row in _d2(series[3:], n_gpus, native_bf16)]
     elif series == "synthetic":
         rows = []
     else:
         raise ValueError(f"unknown series {series!r}; one of {SERIES}")
     return [dict(label=label, model=model,
                  flags=[*flags, *bench, *([] if "--num_workers" in change else ["--num_workers", str(workers)]),
-                        *change])
-            for model, label, flags, change in rows]
+                        *change],
+                 compare_to=compare_to, repeat_of="base" if label == f"workers{workers}" else None)
+            for model, label, flags, change, compare_to in rows]
+
+
+def native_bf16() -> bool:
+    """Whether this machine's GPU computes bf16 natively, by the models' own test (sm_80 on); False on the CPU."""
+    from pose3d.models.clifford_flow import _native_bf16
+    return torch.cuda.is_available() and _native_bf16(torch.device("cuda"))
+
+
+def host(native: bool) -> dict:
+    """The hardware and the code the bench runs on, stored on every entry of bench.json; `native`: native_bf16()."""
+    gpus = [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())]
+    return dict(n_gpus=len(gpus), gpus=gpus, n_cpus=os.cpu_count(), torch=torch.__version__, native_bf16=native,
+                commit=os.environ.get("POSE3D_COMMIT") or None)
 
 
 def parse_log(text: str) -> dict:
@@ -178,9 +207,8 @@ def bench_line(model: str, label: str, numbers: dict) -> str:
 
 def environment(out, n_gpus: int, preload_dir: str) -> dict:
     """The training process's environment in the kernels (make_sym_kernel's RUN cell) plus TORCH_LOGS=recompiles and
-    the bench's preload directory. POSE3D_T0 is not passed on: each configuration's start-up counts from its own
-    start."""
-    env = {key: value for key, value in os.environ.items() if key != "POSE3D_T0"}
+    the bench's preload directory. `run` sets POSE3D_T0 when it starts each configuration."""
+    env = dict(os.environ)
     env.update(WANDB_MODE="offline", PACKED_MMAP="1", PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True",
                OMP_NUM_THREADS=str(max(1, (os.cpu_count() or 1) // n_gpus)), PYTHONUNBUFFERED="1",
                POSE3D_OUT_DIR=str(out), TORCH_LOGS="recompiles", POSE3D_PRELOAD_DIR=preload_dir)
@@ -312,8 +340,9 @@ def _follow(path, offset: int, stop: threading.Event) -> None:
 
 def run(cmd: list[str], env: dict, log: Path, timeout: float, what: str = ""):
     """Run `cmd` from REPO with its output in `log`, echoing the timing lines; (rc, error, wall_s, the log's text).
-    rc is None when it did not start, error None when it ended with rc 0. Afterwards whatever it left below the bench
-    is killed and waited for (BENCH_LEFTOVER `what` killed=<n>)."""
+    rc is None when it did not start, error None when it ended with rc 0. Its POSE3D_T0 is the moment it is started:
+    STARTUP counts from there. Afterwards whatever it left below the bench is killed and waited for
+    (BENCH_LEFTOVER `what` killed=<n>)."""
     start = time.monotonic()
     error = None
     before = set(_tree(os.getpid()))
@@ -321,8 +350,8 @@ def run(cmd: list[str], env: dict, log: Path, timeout: float, what: str = ""):
         f.write(" ".join(cmd) + "\n")
         f.flush()
         try:
-            proc = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,
-                                    cwd=REPO, start_new_session=True)
+            proc = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                    env={**env, "POSE3D_T0": str(time.time())}, cwd=REPO, start_new_session=True)
         except OSError as e:
             return None, f"{type(e).__name__}: {e}", time.monotonic() - start, ""
         stop = threading.Event()
@@ -378,13 +407,15 @@ def _flag(flags: list[str], name: str):
     return values[-1] if values else None
 
 
-def run_series(configs_: list[dict], root, out: Path, extra, timeout: float, n_gpus: int, rows: list) -> None:
+def run_series(configs_: list[dict], root, out: Path, extra, timeout: float, n_gpus: int, rows: list,
+               host_: dict) -> None:
     preload = own_preload_dir()
     env = environment(out, n_gpus, preload)
     for c in configs_:
         what = f"model={c['model']} label={c['label']}"
         flags = [*c["flags"], *extra]
-        row = dict(label=c["label"], model=c["model"], flags=flags, workers=None, rc=None, wall_s=None, error=None)
+        row = dict(label=c["label"], model=c["model"], compare_to=c["compare_to"], repeat_of=c["repeat_of"],
+                   flags=flags, workers=None, rc=None, wall_s=None, error=None, host=host_)
         try:
             workers = _flag(flags, "--num_workers")
             row["workers"] = int(workers) if workers is not None else None
@@ -412,7 +443,7 @@ def _failed(what: str, error: str) -> None:
     print(f"BENCH_FAILED {what}: " + error.replace("\n", "\n    | "), flush=True)
 
 
-def run_synthetic(out: Path, timeout: float, rows: list) -> None:
+def run_synthetic(out: Path, timeout: float, rows: list, host_: dict) -> None:
     """scripts/time_models.py on synthetic batches, with make_sym_kernel's `timing` environment."""
     cmd = [*SYNTHETIC, *SYNTHETIC_ARGS]
     print(f"=== synthetic: {' '.join(cmd)}", flush=True)
@@ -421,7 +452,7 @@ def run_synthetic(out: Path, timeout: float, rows: list) -> None:
     lines = text.splitlines()
     timed = [parse_line(line, ("TIMING",)) for line in lines]
     rows.append(dict(label="synthetic", model=None, flags=SYNTHETIC_ARGS, rc=rc, wall_s=round(wall, 1), error=error,
-                     synthetic=[fields for _, fields in filter(None, timed)],
+                     host=host_, synthetic=[fields for _, fields in filter(None, timed)],
                      synthetic_failed=[line for line in lines if line.startswith("TIMING_FAILED ")]))
     _save(out / "bench.json", rows)
     if error:
@@ -510,7 +541,8 @@ def main(argv=None):
         ap.error(f"series {a.series} needs --root")
     n_gpus = max(1, torch.cuda.device_count())
     workers = default_workers(os.cpu_count() or 1, n_gpus)
-    todo = configs(a.series, n_gpus, a.steps, a.images, workers, a.timing_every)
+    native = native_bf16()
+    todo = configs(a.series, n_gpus, a.steps, a.images, workers, a.timing_every, native_bf16=native)
     if a.only:
         todo = [c for c in todo if c["label"] in a.only or c["model"] in a.only]
         if not todo:
@@ -524,14 +556,15 @@ def main(argv=None):
         return 0
 
     a.out.mkdir(parents=True, exist_ok=True)
+    facts = host(native)
     print(f"highsym_bench: series {a.series}, {len(todo)} configurations, {n_gpus} GPU(s), {workers} workers per rank, "
           f"root {a.root}, out {a.out}", flush=True)
     subreaper = _become_subreaper()
     try:
         rows = []
-        run_series(todo, a.root, a.out, a.extra, a.timeout, n_gpus, rows)
+        run_series(todo, a.root, a.out, a.extra, a.timeout, n_gpus, rows, facts)
         if synthetic:
-            run_synthetic(a.out, a.timeout, rows)
+            run_synthetic(a.out, a.timeout, rows, facts)
     finally:
         if subreaper:                                       # leave a caller's process (a test) as it was
             _subreaper(0, "WARNING: could not stop being a child subreaper ({})")
