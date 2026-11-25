@@ -45,7 +45,8 @@ class HighSymPascal(Dataset):
     def __len__(self):
         return len(self.rows)
 
-    def __getitem__(self, i):
+    def grey(self, i) -> np.ndarray:
+        """Image i decoded: uint8 224x224."""
         if self._blob is None:
             self._blob = np.memmap(self.path, dtype=np.uint8, mode="r")
         row = self.rows[i]
@@ -53,6 +54,11 @@ class HighSymPascal(Dataset):
         grey = cv2.imdecode(np.asarray(self._blob[start:start + int(row["len"])]), cv2.IMREAD_GRAYSCALE)
         if grey is None:
             raise RuntimeError(f"{self.path}: image {i} ({row['name'].decode()}) does not decode")
+        return grey
+
+    def __getitem__(self, i):
+        row = self.rows[i]
+        grey = self.grey(i)
         img = torch.from_numpy(grey.astype(np.float32) / 255).unsqueeze(0).expand(3, -1, -1).contiguous()
         return dict(img=img, rot=torch.from_numpy(row["rot"].copy()),
                     cls=torch.tensor((int(row["cls"]),), dtype=torch.long),

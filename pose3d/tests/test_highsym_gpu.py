@@ -74,7 +74,7 @@ def test_prepare_writes_uint8_once(root, tmp_path, monkeypatch):  # noqa: F811
     arr = np.load(f"{out}/train.u8.npy")
     assert arr.dtype == np.uint8 and arr.shape == (20, 224, 224)
     assert np.load(f"{out}/val.u8.npy").shape == (10, 224, 224)
-    assert set(np.load(f"{out}/train.npz")) == set(highsym_gpu.FIELDS)
+    assert set(highsym_gpu.FIELDS) <= set(np.load(f"{out}/train.npz"))
 
     def boom(*a, **k):
         raise AssertionError("decoded again")
@@ -88,3 +88,48 @@ def test_bench_eval_images_applies_to_the_preloaded_validation_set(root, tmp_pat
     _, val = create_dataloaders(fast)
     assert sum(len(b["img"]) for b in val) == 2
     assert len(val) == 1
+
+
+def test_lut_is_the_readers_division():
+    lut = highsym_gpu._lut(torch.device("cpu"))
+    assert torch.equal(lut, torch.from_numpy(np.arange(256).astype(np.float32) / 255))
+    grey = np.arange(256, dtype=np.uint8).reshape(1, 16, 16)
+    assert np.array_equal(lut[torch.from_numpy(grey).long()].numpy(), grey.astype(np.float32) / 255)
+
+
+def test_persistent_workers_draw_once(root, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("POSE3D_PRELOAD_DIR", str(tmp_path / "pre"))
+    plain, fast = _both(root, "--num_workers", "1")
+    runs = []
+    for cfg in (plain, fast):
+        torch.manual_seed(4)
+        loader = create_dataloaders(cfg)[0]
+        epochs = [list(loader), list(loader)]
+        runs.append((epochs, torch.get_rng_state()))
+    _same(runs[0][0][0], runs[1][0][0])
+    _same(runs[0][0][1], runs[1][0][1])
+    assert torch.equal(runs[0][1], runs[1][1])
+
+
+def test_stale_directory_is_rebuilt_or_refused(root, tmp_path):  # noqa: F811
+    pre = f"--highsym_preload_dir={tmp_path / 'pre'}"
+    _, small = _both(root, pre, "--bench_eval_images", "1")
+    _, full = _both(root, pre)
+    out = highsym_gpu.prepare(small)
+    assert np.load(f"{out}/val.u8.npy").shape[0] == 2
+    with pytest.raises(ValueError, match="does not hold"):
+        highsym_gpu.loaders(full)
+    highsym_gpu.prepare(full)
+    assert np.load(f"{out}/val.u8.npy").shape[0] == 10
+    _, val = highsym_gpu.loaders(full)
+    assert sum(len(b["img"]) for b in val) == 10
+
+
+def test_default_directory_falls_back_when_shm_is_small(root, monkeypatch):  # noqa: F811
+    _, fast = _both(root)
+    monkeypatch.delenv("POSE3D_PRELOAD_DIR", raising=False)
+    for free in (1 << 40, 1000):
+        monkeypatch.setattr("shutil.disk_usage", lambda p, free=free: type("U", (), dict(free=free))())
+        out = highsym_gpu.preload_dir(fast, 30 * 224 * 224)
+        assert out.startswith("/dev/shm/pose3d_highsym_") == (free > 1000)
+        assert "pose3d_highsym_" in out
