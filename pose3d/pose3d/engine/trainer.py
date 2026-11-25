@@ -19,7 +19,7 @@ from pose3d.datasets.symsol import SHAPE_SETS
 from pose3d.engine.likelihood import LOG_UNIFORM, symsol_log_likelihood
 from pose3d.engine.metrics import acc_at, calculate_evaluation_metrics, macro_metrics
 from pose3d.engine.sym_eval import final_sym_evaluation, out_dir, run_name
-from pose3d.engine.timing import TIMER, compiled_line, mark, section, startup_line
+from pose3d.engine.timing import TIMER, clock, compiled_line, epoch_line, mark, section, startup_line
 from pose3d.engine.tracking import log_offline_sync
 
 
@@ -243,11 +243,13 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
     first_evaluation = True
     for i in range(start, end):
         t0 = time.time()
+        epoch_start = clock()                       # EPOCH_TIMING's stopwatch: 0, and no clock read, without the flag
         sampler = getattr(train_loader, "sampler", None)
         if hasattr(sampler, "set_epoch"):
             sampler.set_epoch(i)
         train_loss = train_epoch(model, train_loader, optimizer, criterion, cfg, step=step, ema=ema,
                                  first_epoch=i == start)
+        train_s = clock() - epoch_start
         if TIMER.enabled:
             line = TIMER.report("STEP_TIMING", epoch=i + 1)     # on every rank: data_max_ms is reduced over them
             if is_main():
@@ -256,14 +258,20 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
         if ema is not None:
             sync_buffers(ema)
         evaluate = should_evaluate(i, n_epochs, cfg)   # TrainConfig.eval_every; True for every epoch by default
-        val_loss = validate_epoch(eval_model, val_loader, criterion, cfg) if evaluate else None
+        val_loss, val_loss_s, eval_s = None, 0.0, 0.0
+        if evaluate:
+            started = clock()
+            val_loss = validate_epoch(eval_model, val_loader, criterion, cfg)
+            val_loss_s = clock() - started
         # MRE sampling is expensive; its fixed-noise RNG scope restores both RNGs,
         # so changing its logging frequency does not change optimization draws.
         measure_mre = evaluate and (
             not (cfg.flow.gatr_native_stf or cfg.flow.gatr_harmonic_attn_lmax) or i == 0 or i+1 == n_epochs
             or (i+1) % cfg.flow.gatr_native_stf_eval_every == 0)
         if measure_mre:
+            started = clock()
             err, cls = calculate_evaluation_metrics(eval_model, val_loader, cfg, return_classes=True)
+            eval_s = clock() - started
             mre = np.median(err).__float__()
             macro = macro_metrics(err, cls) if cls is not None else None
             if TIMER.enabled and first_evaluation and is_main():
@@ -315,6 +323,8 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
                 print(f"Class-mean median rotation error {macro['class_mean_median_error']}")
             log_offline_sync(run, cfg, step=i, metrics=metrics)
         longest_epoch = max(longest_epoch, time.time() - t0)
+        if TIMER.enabled and is_main():
+            print(epoch_line(i + 1, train_s, val_loss_s, eval_s, clock() - epoch_start), flush=True)
         if TIMER.enabled and i == start:
             mark("epoch1")
             if is_main():

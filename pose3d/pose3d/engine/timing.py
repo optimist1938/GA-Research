@@ -12,6 +12,8 @@ a contract: `TAG key=value ...`, no spaces inside a value, `_ms` milliseconds, `
     EVAL_TIMING  once per evaluation (rank 0): medians over the measured batches
     STARTUP      once, after the first epoch: seconds from POSE3D_T0 to each start-up mark of rank 0
     COMPILED     which modules run through torch.compile, and how many graphs dynamo has built
+    EPOCH_TIMING once per epoch (rank 0): seconds of its training, its validation loss and its evaluation (0 when the
+                 epoch is not evaluated) and of the whole epoch
 
 What the parts hold:
   - to_gpu: on a measured step the trainer moves the batch's tensors to the device itself, under `to_gpu` and inside
@@ -39,7 +41,7 @@ from torch import nn
 from pose3d.engine.distributed import all_reduce_max, all_reduce_sum
 
 SKIP = 5                    # the first steps of an epoch (and the first batch of an evaluation) stay out of the medians
-TAGS = ("STARTUP", "STEP_TIMING", "EVAL_TIMING", "COMPILED")
+TAGS = ("STARTUP", "STEP_TIMING", "EVAL_TIMING", "COMPILED", "EPOCH_TIMING")
 STEP_PARTS = ("data", "to_gpu", "backbone", "head", "backward", "optim", "other")     # disjoint, they add up to wall
 EVAL_PARTS = ("data", "predict", "backbone", "field", "medoid", "net")                # predict holds the last four
 _ENCODERS = ("net.encoder", "adapter.backbone", "adapter.adapter.backbone")
@@ -216,11 +218,11 @@ def _line(tag: str, **fields) -> str:
     return " ".join([tag, *(f"{key}={_format(value)}" for key, value in fields.items())])
 
 
-def parse_line(line: str):
-    """(tag, {key: value}) of a line made here, with every value that reads as a number a float; None for any other
-    line."""
+def parse_line(line: str, tags=TAGS):
+    """(tag, {key: value}) of a line made here (or of another `TAG key=value ...` line whose tag is in `tags`), with
+    every value that reads as a number a float; None for any other line."""
     words = line.split()
-    if not words or words[0] not in TAGS:
+    if not words or words[0] not in tags:
         return None
     fields = {}
     for word in words[1:]:
@@ -243,6 +245,17 @@ def mark(name: str) -> None:
 def startup_line() -> str:
     """STARTUP rank_main=.. data=.. model=.. first_step=.. epoch1=.. (the marks made so far)."""
     return _line("STARTUP", **_marks)
+
+
+def clock() -> float:
+    """Seconds of the one clock with --step_timing on; 0.0 when off, without reading a clock (the trainer's epoch
+    stopwatch: differences of two calls are 0 when off)."""
+    return _now() if TIMER.enabled else 0.0
+
+
+def epoch_line(epoch: int, train_s: float, val_loss_s: float, eval_s: float, total_s: float) -> str:
+    """EPOCH_TIMING epoch=.. train_s=.. val_loss_s=.. eval_s=.. total_s=.."""
+    return _line("EPOCH_TIMING", epoch=epoch, train_s=train_s, val_loss_s=val_loss_s, eval_s=eval_s, total_s=total_s)
 
 
 def _encoder(model):

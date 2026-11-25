@@ -230,24 +230,40 @@ def test_a_measured_step_gets_the_batch_already_moved():
     assert "to_gpu_ms" in timing.parse_line(timing.TIMER.report("STEP_TIMING", epoch=1))[1]   # Step moves nothing
 
 
-TAGS = ("STARTUP", "STEP_TIMING", "EVAL_TIMING", "COMPILED")
+TAGS = ("STARTUP", "STEP_TIMING", "EVAL_TIMING", "COMPILED", "EPOCH_TIMING")
+
+
+def _run_trainer(root, *flags):
+    main(["--path_to_datasets=/tmp", "--dataset", "pascal_highsym", f"--highsym_dir={root}", "--no-ddp",
+          "--num_workers", "0", "--batch_size", "4", "--model", "dit_flow", "--encoder", "resnet50",
+          "--no-pretrained_backbone", "--n_epochs", "2", "--warmup_epochs", "0", "--eval_samples", "2",
+          "--no-save_checkpoint", "--bench_steps", "2", *flags])
 
 
 def test_trainer_prints_one_line_per_epoch(capsys, monkeypatch, root):  # noqa: F811
     monkeypatch.setenv("POSE3D_T0", str(time.time()))
-    main(["--path_to_datasets=/tmp", "--dataset", "pascal_highsym", f"--highsym_dir={root}", "--no-ddp",
-          "--num_workers", "0", "--batch_size", "4", "--model", "dit_flow", "--encoder", "resnet50",
-          "--no-pretrained_backbone", "--n_epochs", "2", "--warmup_epochs", "0", "--eval_samples", "2",
-          "--no-save_checkpoint", "--step_timing", "1", "--bench_steps", "2"])
+    _run_trainer(root, "--step_timing", "1", "--n_epochs", "3", "--eval_every", "5")
+    assert timing.TAGS == TAGS
     ours = [line for line in capsys.readouterr().out.splitlines() if line.split()[:1] and line.split()[0] in TAGS]
     rows = [timing.parse_line(line) for line in ours]
     assert all(rows) and not any("nan" in line for line in ours)
     by_tag = {tag: [row for t, row in rows if t == tag] for tag in TAGS}
-    assert len(by_tag["STEP_TIMING"]) == 2 and len(by_tag["STARTUP"]) == 1
-    assert len(by_tag["EVAL_TIMING"]) >= 2 and len(by_tag["COMPILED"]) >= 3
+    assert len(by_tag["STEP_TIMING"]) == 3 and len(by_tag["STARTUP"]) == 1
+    assert len(by_tag["COMPILED"]) >= 3
+    # Epochs 1 and 3 with one sample; the final evaluation of the EMA weights and of the last iterate with two.
+    assert [r["n_samples"] for r in by_tag["EVAL_TIMING"]] == [1, 1, 2, 2]
+
+    # Epochs 1 and 3 are evaluated (the first and the last; --eval_every 5): validation loss and the one-sample
+    # evaluation. Epoch 2 is not: both are 0.
+    assert [r["epoch"] for r in by_tag["EPOCH_TIMING"]] == [1, 2, 3]
+    for r in by_tag["EPOCH_TIMING"]:
+        assert list(r) == ["epoch", "train_s", "val_loss_s", "eval_s", "total_s"]
+        evaluated = r["epoch"] != 2
+        assert r["train_s"] > 0 and (r["val_loss_s"] > 0) == evaluated and (r["eval_s"] > 0) == evaluated
+        assert r["total_s"] >= r["train_s"] + r["val_loss_s"] + r["eval_s"] - 0.003       # the %.3f rounding
 
     # Two steps an epoch, both among the first SKIP: nothing measured, so no parts.
-    assert [(r["epoch"], r["steps"], r["measured"]) for r in by_tag["STEP_TIMING"]] == [(1, 2, 0), (2, 2, 0)]
+    assert [(r["epoch"], r["steps"], r["measured"]) for r in by_tag["STEP_TIMING"]] == [(1, 2, 0), (2, 2, 0), (3, 2, 0)]
     assert all("wall_ms" not in r and r["first_steps_s"] > 0 for r in by_tag["STEP_TIMING"])
     # Ten validation images in batches of 4, 4, 2: the first batch alone, the other two measured.
     for r in by_tag["EVAL_TIMING"]:
@@ -258,3 +274,23 @@ def test_trainer_prints_one_line_per_epoch(capsys, monkeypatch, root):  # noqa: 
     assert list(marks) == ["rank_main", "data", "model", "first_step", "epoch1"]
     assert list(marks.values()) == sorted(marks.values())
     assert [r["point"] for r in by_tag["COMPILED"][:3]] == ["build", "train", "eval"]
+
+
+def test_an_epoch_without_the_flag_reads_no_clock(capsys, monkeypatch, root):  # noqa: F811
+    reads = []
+    monkeypatch.setattr(timing, "_now", lambda: reads.append(1) or time.time())
+    _run_trainer(root)
+    printed = [line.split()[0] for line in capsys.readouterr().out.splitlines() if line.split()]
+    assert not set(printed) & set(TAGS) and not reads
+
+
+def test_epoch_line_and_its_clock(monkeypatch):
+    clock = iter([10.0, 15.0, 17.5])
+    monkeypatch.setattr(timing, "_now", lambda: next(clock))
+    timing.configure(1, CPU)
+    start = timing.clock()
+    train_s = timing.clock() - start
+    assert timing.parse_line(timing.epoch_line(3, train_s, 0.0, 0.0, timing.clock() - start)) == (
+        "EPOCH_TIMING", {"epoch": 3, "train_s": 5.0, "val_loss_s": 0.0, "eval_s": 0.0, "total_s": 7.5})
+    timing.configure(0, CPU)
+    assert timing.clock() == 0.0                                  # off: no clock is read (the iterator is spent)
