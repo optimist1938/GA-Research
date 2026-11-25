@@ -108,6 +108,12 @@ def _crop_homography(shape_hw, bbox, principal_point, angle, cam, distance, thet
     return P / P[2, 2], rot
 
 
+def roll_label(shape_hw, bbox, principal_point, angle, cam, distance, theta: float = 0.0,
+               img_size: int = 224) -> torch.Tensor:
+    """The label of roll_crop (3x3 float32) without the photograph."""
+    return _crop_homography(shape_hw, bbox, principal_point, angle, cam, distance, theta, img_size)[1]
+
+
 def aperture_radius(shape_hw, bbox, principal_point, angle, cam, distance, theta: float = 0.0,
                     img_size: int = 224) -> float:
     """Radius, in crop pixels, of the largest disc about the crop centre that stays inside the photograph, capped at
@@ -165,7 +171,8 @@ def roll_crop(img: np.ndarray, shape_hw, bbox, principal_point, angle, cam, dist
 
 
 def read_annotation(annot_path: str) -> dict:
-    """The first object of a PASCAL3D+ annotation file, the fields Image2Sphere reads (Pascal3DReal.__getitem__)."""
+    """The first object of a PASCAL3D+ annotation file: the fields Image2Sphere reads (Pascal3DReal.__getitem__) and
+    `cad`, the 1-based number of its CAD model (CAD/<class>/<cad>.off)."""
     from scipy.io import loadmat
 
     obj = loadmat(annot_path)['record']['objects'][0][0][0][0]
@@ -177,7 +184,7 @@ def read_annotation(annot_path: str) -> dict:
                 cam=np.array([view['focal'][0][0][0][0], view['viewport'][0][0][0][0]], dtype=float),
                 principal_point=np.array([px, px], dtype=float),          # upstream reads px twice
                 distance=float(view['distance'][0][0][0][0]),
-                cls=CLASS_NAMES.index(obj['class'][0]))
+                cls=CLASS_NAMES.index(obj['class'][0]), cad=int(obj['cad_index'][0][0]))
 
 
 def read_sample(img_path: str, annot_path: str) -> dict:
@@ -222,11 +229,11 @@ def write_pack(pairs, out_dir: str, stem: str) -> str:
     return out_dir
 
 
-def val_paths(pascal_root: str):
-    """(image paths, annotation paths) of Image2Sphere's PASCAL3D+ validation set (Pascal3DReal(train=False)).
+def listed_paths(pascal_root: str, mode: str):
+    """(image paths, annotation paths) of Image2Sphere's PASCAL3D+ set: mode 'train' or 'test' (Pascal3DReal).
 
-    Upstream asks os.path.exists for every PASCAL VOC validation id, about 70,000 calls, which takes many minutes on
-    a lazily fetched mount; directory listings answer the same question."""
+    Upstream asks os.path.exists for every PASCAL VOC id, about 70,000 calls for the validation set, which takes many
+    minutes on a lazily fetched mount; directory listings answer the same question."""
     listing, exists = {}, os.path.exists
 
     def fast_exists(path):
@@ -240,9 +247,14 @@ def val_paths(pascal_root: str):
 
     os.path.exists = fast_exists
     try:
-        return _p.get_image_annotation_paths(os.path.join(pascal_root, 'PASCAL3D+_release1.1'), mode='test')
+        return _p.get_image_annotation_paths(os.path.join(pascal_root, 'PASCAL3D+_release1.1'), mode=mode)
     finally:
         os.path.exists = exists
+
+
+def val_paths(pascal_root: str):
+    """(image paths, annotation paths) of Image2Sphere's PASCAL3D+ validation set (Pascal3DReal(train=False))."""
+    return listed_paths(pascal_root, 'test')
 
 
 def pack_val(pascal_root: str, out_dir: str) -> str:
