@@ -6,10 +6,16 @@
 A configuration is one `python -u -m pose3d ...` subprocess: a recipe of scripts/sym_recipes.py on --dataset
 pascal_highsym, two epochs cut at --steps steps, both evaluated on the first --images images of each variant (and the
 final evaluation), with --step_timing (pose3d/engine/timing.py) and TORCH_LOGS=recompiles. Its output goes to
-<out>/bench_<model>_<label>.log and only the timing lines are echoed. A failure or a timeout (the whole process tree
-is killed) is recorded in `rc` and `error` and the series goes on; the preload directories a configuration leaves
-behind are removed. After every configuration <out>/bench.json is rewritten: one dict per configuration (label,
-model, flags, rc, wall_s, error, the fields of parse_log, and `bench`: the numbers of the line
+<out>/bench_<model>_<label>.log and only the timing lines are echoed. Every configuration that does not change the
+DataLoader workers runs with stage 1's count per rank (default_workers, as make_sym_kernel's RUN cell passes it).
+A failure or a timeout is recorded in `rc` and `error` and the series goes on; an error of the bench itself while it
+processes a configuration is recorded the same way. The bench is a child subreaper: after each configuration it kills
+and waits for whatever that configuration left below it (on a timeout the whole tree, torchrun's ranks included, and
+otherwise the ranks a dead torchrun agent orphaned), so the next one starts on free GPUs. It also owns the preload
+directory: each configuration gets POSE3D_PRELOAD_DIR=<base>/pose3d_highsym_bench_<bench pid> (base: /dev/shm with
+6 GB free, else the temporary directory), removed after it; nothing else is removed. After every configuration
+<out>/bench.json is rewritten (standard JSON: a measured nan or inf is null): one dict per configuration (label,
+model, flags, workers, rc, wall_s, error, the fields of parse_log, and `bench`: the numbers of the line
 
     BENCH model=dit label=base step_ms=.. data_ms=.. to_gpu_ms=.. backbone_ms=.. head_ms=.. backward_ms=.. optim_ms=.. other_ms=.. eval_ms_per_img=.. final_ms_per_img=.. start_s=..
 
@@ -26,14 +32,15 @@ series
 --synthetic stores the TIMING lines of scripts/time_models.py in a last entry (label `synthetic`, key `synthetic`).
 
 --check_preload: no series. The plain loaders and the --highsym_preload gpu ones of --root, on this device (CUDA when
-available), with --bench_eval_images 64: the validation batches and the first 20 training batches (the same seed
-before each path) are compared after the plain batch is moved to the device, and one line is printed (exit code 0
-either way):
+available), with --bench_eval_images 64 and its own preload directory: the validation batches and the first 20
+training batches (the same seed before each path) are compared after the plain batch is moved to the device, and one
+line is printed (exit code 0 either way):
 
     PRELOAD_EQUAL device=cuda val_batches=2 train_batches=20 equal=True max_abs_diff=0
 """
 import argparse
 import contextlib
+import ctypes
 import glob
 import itertools
 import json
@@ -46,6 +53,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from pathlib import Path
 
 import torch
@@ -65,7 +73,10 @@ SERIES = ("d1", *(f"d2-{m}" for m in MODELS), "synthetic")
 TRAINER = [sys.executable, "-u", "-m", "pose3d"]
 SYNTHETIC = [sys.executable, "-u", "scripts/time_models.py"]
 SYNTHETIC_ARGS = ["--models", *MODELS, "--steps", "30", "--warmup", "5"]      # make_sym_kernel's `timing` kernel
-PRELOAD = "pose3d_highsym_"                                  # prefix of the directories of --highsym_preload gpu
+PRELOAD = "pose3d_highsym_bench_"                            # + the bench's pid: its preload directory
+SHM, SHM_FREE = "/dev/shm", 6 * 2**30                       # the preload goes there when it has this much free
+PR_SET_CHILD_SUBREAPER = 36                                 # linux/prctl.h
+STOP_WAIT = 30.0                                            # seconds the bench waits for killed processes to exit
 RECOMPILED = "Recompiling function "                         # a TORCH_LOGS=recompiles line
 LIMIT_HIT = "torch._dynamo hit config."                      # dynamo gave up recompiling (recompile_limit)
 ECHOED = (*TAGS, "TIMING", "TIMING_FAILED")
@@ -96,9 +107,15 @@ def _d2(model: str, n_gpus: int):
         yield "freeze_unused", base, ["--no-ddp_find_unused", "--i2s_freeze_unused"]
 
 
-def configs(series: str, n_gpus: int, steps: int, images: int, timing_every: int = EVERY) -> list[dict]:
+def default_workers(n_cpus: int, n_gpus: int) -> int:
+    """DataLoader workers per rank as stage 1's kernels ran them (make_sym_kernel's RUN cell)."""
+    return max(2, min(6, (n_cpus - 2) // n_gpus))
+
+
+def configs(series: str, n_gpus: int, steps: int, images: int, workers: int, timing_every: int = EVERY) -> list[dict]:
     """The configurations of `series` ({label, model, flags}); the flags are those of `python -m pose3d` without the
-    paths, the platform and the run name."""
+    paths, the platform and the run name. A configuration that does not set the DataLoader workers itself runs with
+    `workers` per rank (one_gpu too: the same count per rank as base)."""
     bench = [*BENCH, "--bench_steps", str(steps), "--bench_eval_images", str(images)]
     bench[bench.index("--step_timing") + 1] = str(timing_every)
     if series == "d1":
@@ -109,7 +126,10 @@ def configs(series: str, n_gpus: int, steps: int, images: int, timing_every: int
         rows = []
     else:
         raise ValueError(f"unknown series {series!r}; one of {SERIES}")
-    return [dict(label=label, model=model, flags=[*flags, *bench, *change]) for model, label, flags, change in rows]
+    return [dict(label=label, model=model,
+                 flags=[*flags, *bench, *([] if "--num_workers" in change else ["--num_workers", str(workers)]),
+                        *change])
+            for model, label, flags, change in rows]
 
 
 def parse_log(text: str) -> dict:
@@ -124,30 +144,46 @@ def parse_log(text: str) -> dict:
                 recompiles=text.count(RECOMPILED), hit_recompile_limit=LIMIT_HIT in text)
 
 
+def _number(row: dict, key: str):
+    """row[key] when it is a finite number; None when it is missing, not finite, or not a number (a rank's output
+    glued onto the line)."""
+    value = row.get(key)
+    return value if isinstance(value, float) and math.isfinite(value) else None
+
+
 def summary(parsed: dict) -> dict:
     """The numbers of the BENCH line (None: not measured)."""
-    second = next((row for row in parsed["epochs"] if row.get("epoch") == 2), {})
-    one = [row for row in parsed["evals"] if row.get("n_samples") == 1]
-    many = [row for row in parsed["evals"] if row.get("n_samples", 0) > 1]
-    numbers = {"step_ms": second.get("plain_ms"), **{f"{part}_ms": second.get(f"{part}_ms") for part in STEP_PARTS}}
-    numbers["eval_ms_per_img"] = one[-1].get("ms_per_img") if one else None
-    numbers["final_ms_per_img"] = many[-1].get("ms_per_img") if many else None
-    numbers["start_s"] = (parsed["startup"] or {}).get("first_step")
+    second = next((row for row in parsed["epochs"] if _number(row, "epoch") == 2), {})
+    one = [row for row in parsed["evals"] if _number(row, "n_samples") == 1]
+    many = [row for row in parsed["evals"] if (_number(row, "n_samples") or 0) > 1]
+    numbers = {"step_ms": _number(second, "plain_ms"),
+               **{f"{part}_ms": _number(second, f"{part}_ms") for part in STEP_PARTS}}
+    numbers["eval_ms_per_img"] = _number(one[-1], "ms_per_img") if one else None
+    numbers["final_ms_per_img"] = _number(many[-1], "ms_per_img") if many else None
+    numbers["start_s"] = _number(parsed["startup"] or {}, "first_step")
     return numbers
 
 
+def _shown(value) -> str:
+    if value is None:
+        return "nan"
+    return f"{value:.3f}" if isinstance(value, (int, float)) else str(value)
+
+
 def bench_line(model: str, label: str, numbers: dict) -> str:
+    """The BENCH line; never raises (a value that is not a number is shown as it is)."""
     return " ".join([f"BENCH model={model} label={label}",
-                     *(f"{key}={'nan' if value is None else f'{value:.3f}'}" for key, value in numbers.items())])
+                     *(f"{key}={_shown(value)}" for key, value in numbers.items())])
 
 
-def environment(out, n_gpus: int) -> dict:
-    """The training process's environment in the kernels (make_sym_kernel's RUN cell) plus TORCH_LOGS=recompiles.
-    POSE3D_T0 is not passed on: each configuration's start-up counts from its own start."""
+def environment(out, n_gpus: int, preload_dir: str) -> dict:
+    """The training process's environment in the kernels (make_sym_kernel's RUN cell) plus TORCH_LOGS=recompiles and
+    the bench's preload directory. POSE3D_T0 is not passed on: each configuration's start-up counts from its own
+    start."""
     env = {key: value for key, value in os.environ.items() if key != "POSE3D_T0"}
     env.update(WANDB_MODE="offline", PACKED_MMAP="1", PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True",
                OMP_NUM_THREADS=str(max(1, (os.cpu_count() or 1) // n_gpus)), PYTHONUNBUFFERED="1",
-               POSE3D_OUT_DIR=str(out), TORCH_LOGS="recompiles")
+               POSE3D_OUT_DIR=str(out), TORCH_LOGS="recompiles", POSE3D_PRELOAD_DIR=preload_dir)
     return env
 
 
@@ -156,17 +192,41 @@ def command(config: dict, root, extra=()) -> list[str]:
             f"--highsym_dir={root}", *config["flags"], *extra]
 
 
-def preload_parents() -> list[str]:
-    """Where --highsym_preload gpu puts its arrays when no directory is given (datasets/highsym_gpu.preload_dir)."""
-    return ["/dev/shm", tempfile.gettempdir()]
+def preload_base() -> str:
+    """/dev/shm when it exists and has SHM_FREE free, else the temporary directory."""
+    if os.path.isdir(SHM) and shutil.disk_usage(SHM).free >= SHM_FREE:
+        return SHM
+    return tempfile.gettempdir()
 
 
-def remove_preloads() -> None:
-    """Remove the preload directories left behind (4.9 GB each on the real dataset)."""
-    for parent in preload_parents():
-        for path in sorted(glob.glob(os.path.join(parent, PRELOAD + "*"))):
-            shutil.rmtree(path, ignore_errors=True)
-            print(f"removed {path}", flush=True)
+def own_preload_dir() -> str:
+    """The bench's preload directory (--highsym_preload gpu writes 4.9 GB there on the real dataset)."""
+    return os.path.join(preload_base(), f"{PRELOAD}{os.getpid()}")
+
+
+def remove_preload(path: str) -> None:
+    """Remove the bench's preload directory `path`, and nothing else."""
+    if os.path.exists(path):
+        shutil.rmtree(path, ignore_errors=True)
+        print(f"removed {path}", flush=True)
+
+
+def _become_subreaper() -> bool:
+    """Make the bench the child subreaper of its subtree: the ranks a dead torchrun agent orphans become its children,
+    so it can find them. Only a warning where prctl is missing."""
+    return _subreaper(1, "WARNING: not a child subreaper ({}); ranks orphaned by a configuration are not found")
+
+
+def _subreaper(flag: int, warning: str) -> bool:
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.prctl(PR_SET_CHILD_SUBREAPER, flag, 0, 0, 0) == 0:
+            return True
+        reason = os.strerror(ctypes.get_errno())
+    except (OSError, AttributeError) as e:
+        reason = f"{type(e).__name__}: {e}"
+    print(warning.format(reason), flush=True)
+    return False
 
 
 def _tree(pid: int) -> list[int]:
@@ -187,10 +247,42 @@ def _tree(pid: int) -> list[int]:
     return tree
 
 
-def _kill_tree(pid: int) -> None:
-    for p in _tree(pid):
+def _below_bench(before: set) -> list[int]:
+    """The processes below the bench that were not there before the configuration started (the follower is a
+    thread of the bench: no process of its own)."""
+    return [p for p in _tree(os.getpid())[1:] if p not in before]
+
+
+def _kill(pids) -> None:
+    for p in pids:
         with contextlib.suppress(ProcessLookupError):
             os.kill(p, signal.SIGKILL)
+
+
+def _ended(pid: int) -> bool:
+    """Whether `pid` is gone or a zombie (its memory, the GPUs' included, released); a zombie is reaped when it is the
+    bench's own child."""
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            state = f.read().rsplit(")", 1)[1].split()[0]
+    except (OSError, IndexError):
+        return True
+    if state != "Z":
+        return False
+    with contextlib.suppress(ChildProcessError):
+        os.waitpid(pid, os.WNOHANG)
+    return True
+
+
+def _stop(pids, wait: float = STOP_WAIT) -> list[int]:
+    """SIGKILL `pids` and wait up to `wait` seconds until each is gone or a zombie; the ones still running."""
+    _kill(pids)
+    deadline = time.monotonic() + wait
+    pending = [p for p in pids if not _ended(p)]
+    while pending and time.monotonic() < deadline:
+        time.sleep(0.2)
+        pending = [p for p in pending if not _ended(p)]
+    return pending
 
 
 def _echoed(line: str) -> bool:
@@ -218,11 +310,13 @@ def _follow(path, offset: int, stop: threading.Event) -> None:
                 time.sleep(0.5)
 
 
-def run(cmd: list[str], env: dict, log: Path, timeout: float):
+def run(cmd: list[str], env: dict, log: Path, timeout: float, what: str = ""):
     """Run `cmd` from REPO with its output in `log`, echoing the timing lines; (rc, error, wall_s, the log's text).
-    rc is None when it did not start, error None when it ended with rc 0."""
+    rc is None when it did not start, error None when it ended with rc 0. Afterwards whatever it left below the bench
+    is killed and waited for (BENCH_LEFTOVER `what` killed=<n>)."""
     start = time.monotonic()
     error = None
+    before = set(_tree(os.getpid()))
     with open(log, "w") as f:
         f.write(" ".join(cmd) + "\n")
         f.flush()
@@ -234,14 +328,24 @@ def run(cmd: list[str], env: dict, log: Path, timeout: float):
         stop = threading.Event()
         echo = threading.Thread(target=_follow, args=(log, f.tell(), stop), daemon=True)
         echo.start()
+        killed = []
         try:
             rc = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            _kill_tree(proc.pid)
+            killed = _below_bench(before)                   # its whole tree: torchrun's ranks are in it
+            _kill(killed)
             rc = proc.wait()
             error = f"timeout after {timeout:g} s"
         stop.set()
         echo.join()
+    # Still running below the bench (zombies are reaped here, not reported): e.g. the ranks of an agent that died.
+    left = [p for p in _below_bench(before) if p not in killed and not _ended(p)]
+    if left:
+        print(f"BENCH_LEFTOVER {what} killed={len(left)} pids={','.join(map(str, left))}", flush=True)
+    stuck = _stop(sorted(set(killed) | set(left)))
+    if stuck:
+        print(f"BENCH_LEFTOVER {what} still running after {STOP_WAIT:g} s: pids={','.join(map(str, stuck))}",
+              flush=True)
     wall = time.monotonic() - start
     text = log.read_text(errors="replace")
     if rc != 0:
@@ -253,24 +357,54 @@ def run(cmd: list[str], env: dict, log: Path, timeout: float):
 def _save(path: Path, rows: list) -> None:
     """Rewrite bench.json whole (a kernel killed by its time limit keeps the configurations already done)."""
     partial = path.with_name(path.name + ".partial")
-    partial.write_text(json.dumps(rows, indent=1))
+    partial.write_text(json.dumps(_finite(rows), indent=1, allow_nan=False))
     os.replace(partial, path)
 
 
+def _finite(value):
+    """`value` with every non-finite float (a measured nan or inf) replaced by None, at any depth."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {key: _finite(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_finite(item) for item in value]
+    return value
+
+
+def _flag(flags: list[str], name: str):
+    """The value of the last `name` in `flags` (the one that wins), None without one."""
+    values = [flags[i + 1] for i, flag in enumerate(flags[:-1]) if flag == name]
+    return values[-1] if values else None
+
+
 def run_series(configs_: list[dict], root, out: Path, extra, timeout: float, n_gpus: int, rows: list) -> None:
-    env = environment(out, n_gpus)
+    preload = own_preload_dir()
+    env = environment(out, n_gpus, preload)
     for c in configs_:
-        cmd = command(c, root, extra)
-        print(f"=== {c['model']} {c['label']}: {' '.join(cmd)}", flush=True)
-        rc, error, wall, text = run(cmd, env, out / f"bench_{c['model']}_{c['label']}.log", timeout)
-        parsed = parse_log(text)
-        rows.append(dict(label=c["label"], model=c["model"], flags=[*c["flags"], *extra], rc=rc,
-                         wall_s=round(wall, 1), error=error, **parsed, bench=summary(parsed)))
+        what = f"model={c['model']} label={c['label']}"
+        flags = [*c["flags"], *extra]
+        row = dict(label=c["label"], model=c["model"], flags=flags, workers=None, rc=None, wall_s=None, error=None)
+        try:
+            workers = _flag(flags, "--num_workers")
+            row["workers"] = int(workers) if workers is not None else None
+            cmd = command(c, root, extra)
+            print(f"=== {c['model']} {c['label']}: {' '.join(cmd)}", flush=True)
+            rc, error, wall, text = run(cmd, env, out / f"bench_{c['model']}_{c['label']}.log", timeout, what)
+            row.update(rc=rc, wall_s=round(wall, 1), error=error)
+            parsed = parse_log(text)
+            row.update(parsed)
+            row["bench"] = summary(parsed)
+            print(bench_line(c["model"], c["label"], row["bench"]), flush=True)
+        except Exception:                       # the bench's own error: recorded like a failure, the series goes on
+            last = traceback.format_exc().strip().splitlines()[-1]
+            row["error"] = (row["error"] + "\n" if row["error"] else "") + f"bench error: {last}"
+        finally:
+            remove_preload(preload)
+        rows.append(row)
         _save(out / "bench.json", rows)
-        print(bench_line(c["model"], c["label"], rows[-1]["bench"]), flush=True)
-        if error:
-            _failed(f"model={c['model']} label={c['label']} rc={rc}", error)
-        remove_preloads()
+        if row["error"]:
+            _failed(f"{what} rc={row['rc']}", row["error"])
 
 
 def _failed(what: str, error: str) -> None:
@@ -282,7 +416,8 @@ def run_synthetic(out: Path, timeout: float, rows: list) -> None:
     """scripts/time_models.py on synthetic batches, with make_sym_kernel's `timing` environment."""
     cmd = [*SYNTHETIC, *SYNTHETIC_ARGS]
     print(f"=== synthetic: {' '.join(cmd)}", flush=True)
-    rc, error, wall, text = run(cmd, {**os.environ, "PYTHONUNBUFFERED": "1"}, out / "bench_synthetic.log", timeout)
+    rc, error, wall, text = run(cmd, {**os.environ, "PYTHONUNBUFFERED": "1"}, out / "bench_synthetic.log", timeout,
+                                "label=synthetic")
     lines = text.splitlines()
     timed = [parse_line(line, ("TIMING",)) for line in lines]
     rows.append(dict(label="synthetic", model=None, flags=SYNTHETIC_ARGS, rc=rc, wall_s=round(wall, 1), error=error,
@@ -321,6 +456,8 @@ def check_preload(root, extra=(), train_batches: int = 20, seed: int = 0) -> str
              "--batch_size", str(BATCH), "--bench_eval_images", "64", *extra]
     plain, fast = parse_args(flags), parse_args([*flags, "--highsym_preload", "gpu"])
     plain.device = fast.device = device
+    preload, previous = own_preload_dir(), os.environ.get("POSE3D_PRELOAD_DIR")
+    os.environ["POSE3D_PRELOAD_DIR"] = preload           # datasets/highsym_gpu.preload_dir writes here
     try:
         loaders = create_dataloaders(plain), create_dataloaders(fast)
         counts, equal, diff = [], True, 0.0
@@ -333,7 +470,11 @@ def check_preload(root, extra=(), train_batches: int = 20, seed: int = 0) -> str
             counts.append(len(batches[0]))
             equal, diff = equal and same, max(diff, largest)
     finally:
-        remove_preloads()
+        if previous is None:
+            os.environ.pop("POSE3D_PRELOAD_DIR", None)
+        else:
+            os.environ["POSE3D_PRELOAD_DIR"] = previous
+        remove_preload(preload)
     return (f"PRELOAD_EQUAL device={device.type} val_batches={counts[0]} train_batches={counts[1]} equal={equal} "
             f"max_abs_diff={diff:.3g}")
 
@@ -368,7 +509,8 @@ def main(argv=None):
     if a.series != "synthetic" and not a.root:
         ap.error(f"series {a.series} needs --root")
     n_gpus = max(1, torch.cuda.device_count())
-    todo = configs(a.series, n_gpus, a.steps, a.images, a.timing_every)
+    workers = default_workers(os.cpu_count() or 1, n_gpus)
+    todo = configs(a.series, n_gpus, a.steps, a.images, workers, a.timing_every)
     if a.only:
         todo = [c for c in todo if c["label"] in a.only or c["model"] in a.only]
         if not todo:
@@ -382,12 +524,17 @@ def main(argv=None):
         return 0
 
     a.out.mkdir(parents=True, exist_ok=True)
-    print(f"highsym_bench: series {a.series}, {len(todo)} configurations, {n_gpus} GPU(s), root {a.root}, "
-          f"out {a.out}", flush=True)
-    rows = []
-    run_series(todo, a.root, a.out, a.extra, a.timeout, n_gpus, rows)
-    if synthetic:
-        run_synthetic(a.out, a.timeout, rows)
+    print(f"highsym_bench: series {a.series}, {len(todo)} configurations, {n_gpus} GPU(s), {workers} workers per rank, "
+          f"root {a.root}, out {a.out}", flush=True)
+    subreaper = _become_subreaper()
+    try:
+        rows = []
+        run_series(todo, a.root, a.out, a.extra, a.timeout, n_gpus, rows)
+        if synthetic:
+            run_synthetic(a.out, a.timeout, rows)
+    finally:
+        if subreaper:                                       # leave a caller's process (a test) as it was
+            _subreaper(0, "WARNING: could not stop being a child subreaper ({})")
     return 0
 
 

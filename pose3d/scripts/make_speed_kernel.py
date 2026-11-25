@@ -7,10 +7,13 @@ kinds
   canary  what the account gets, in /kaggle/working/canary.json: GPUs, nproc, RAM, the free space of /dev/shm and of
           the temporary directory, torch, the ResNet-50 weights, the dataset directory, its rows by split and variant
           (expected 18,371 / 73,484 / 1,309 / 5,236), the SHA-256 of its two files against SHA256.txt, and the
-          PRELOAD_EQUAL line of `highsym_bench.py --check_preload` on this GPU. A missing dataset is recorded; missing
-          ResNet-50 weights stop the kernel at the dependency cell, with its message.
+          PRELOAD_EQUAL line of `highsym_bench.py --check_preload` on this GPU. The report is saved after every block;
+          a failing block (a missing dataset included) is recorded as <block>_error. Missing ResNet-50 weights stop
+          the kernel at the dependency cell, with its message.
   bench   scripts/highsym_bench.py --series <series> --root <the mounted dataset> --out /kaggle/working (bench.json and
-          one log per configuration); --steps, --images, --timing_every, --only and --synthetic are passed on.
+          one log per configuration); --steps, --images, --timing_every, --timeout, --only and --synthetic are passed
+          on. --tag <text> is appended to the slug, and --only needs one: two parts of one series pushed from one
+          account must not share the kernel id.
 
 The cells are make_sym_kernel.py's (CUDA and the expected GPUs, the RES monitor, the committed code as a git archive of
 HEAD, the offline wheels and the ImageNet weights) plus one of this kind; the code and the wheels are removed from the
@@ -18,11 +21,12 @@ output at the end. The dataset high-symmetry-pascal3d and the ResNet-50 weights 
 """
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from highsym_bench import EVERY, IMAGES, SERIES, STEPS  # noqa: E402
+from highsym_bench import EVERY, IMAGES, SERIES, STEPS, TIMEOUT  # noqa: E402
 from make_sym_kernel import ACCEL as SYM_ACCEL  # noqa: E402
 from make_sym_kernel import CODE, DEPS, HEADER, IMAGE, OWN_DEPS, code_archive, notebook  # noqa: E402
 
@@ -30,6 +34,7 @@ from make_sym_kernel import CODE, DEPS, HEADER, IMAGE, OWN_DEPS, code_archive, n
 ACCEL = {**SYM_ACCEL, "rtx": ("NvidiaRtxPro6000", ["arc-prize-2026-arc-agi-3"], 1, "RTX")}
 DATASETS = ["syfry5suvzovvakmuj/ga-research-offline-deps"]
 DATASET = "high-symmetry-pascal3d"          # <owner>/<this>: the owner's private copy
+SLUG_MAX = 50                               # Kaggle's limit on a kernel's slug
 
 # make_sym_kernel's header with this script's first two lines: its body checks CUDA (and, for a kind other than
 # `canary`, the expected GPUs) and starts the RES monitor.
@@ -45,6 +50,15 @@ from pose3d.config import parse_args
 from pose3d.datasets.highsym import find_root
 from pose3d.tools.high_sym.reader import SPLITS, VARIANTS
 EXPECTED_ROWS = {'train/orig': 18371, 'train/uniform': 73484, 'val/orig': 1309, 'val/uniform': 5236}
+def _save():
+    with open('/kaggle/working/canary.json', 'w') as f:
+        json.dump(report, f, indent=1)
+def _block(name, fn):   # a failing block is recorded as <name>_error; the report is saved after every block
+    try:
+        fn()
+    except Exception as e:
+        report[f'{name}_error'] = f'{type(e).__name__}: {e}'
+    _save()
 def _space(path):
     try:
         u = shutil.disk_usage(path)
@@ -57,41 +71,41 @@ def _sha256(path):
         for block in iter(lambda: f.read(1 << 24), b''):
             h.update(block)
     return h.hexdigest()
-def _save():
-    with open('/kaggle/working/canary.json', 'w') as f:
-        json.dump(report, f, indent=1)
-mem = dict(l.split(':', 1) for l in open('/proc/meminfo'))
-gb = lambda k: round(int(mem[k].split()[0]) / 2**20, 1)
 report = dict(gpus=GPUS, capability=list(torch.cuda.get_device_capability(0)), torch=torch.__version__,
-              python=sys.version.split()[0], nproc=os.cpu_count(), ram_total_gb=gb('MemTotal'),
-              ram_available_gb=gb('MemAvailable'), shm=_space('/dev/shm'), tmp=_space(tempfile.gettempdir()),
-              weights=[os.path.basename(w) for w in WEIGHTS])
-try:
-    ROOT = find_root(parse_args(['--path_to_datasets=/tmp']))   # the one directory with index.npy and images.bin
-except FileNotFoundError as e:
-    ROOT, report['dataset_error'] = None, str(e)
-if ROOT:
-    idx = np.load(os.path.join(ROOT, 'index.npy'))
-    rows = {f'{s}/{v}': int(((idx['split'] == i) & (idx['variant'] == j)).sum())
-            for i, s in enumerate(SPLITS) for j, v in enumerate(VARIANTS)}
-    report.update(dataset=ROOT, dataset_files=sorted(os.listdir(ROOT)), rows=rows, rows_ok=rows == EXPECTED_ROWS)
-    try:
-        listed = dict(reversed(l.split()) for l in open(os.path.join(ROOT, 'SHA256.txt')) if l.strip())
-        report['sha_ok'] = {n: _sha256(os.path.join(ROOT, n)) == listed.get(n) for n in ('index.npy', 'images.bin')}
-    except OSError as e:
-        report['sha_ok'] = str(e)
-    _save()
-    # The two data paths on this GPU: the plain loader against --highsym_preload gpu.
-    try:
-        r = subprocess.run([sys.executable, '-u', 'scripts/highsym_bench.py', '--check_preload', '--root', ROOT],
-                           capture_output=True, text=True, timeout=1800, env={**os.environ, 'PYTHONUNBUFFERED': '1'})
-        print(r.stdout[-3000:], r.stderr[-3000:], flush=True)
-        found = [l for l in r.stdout.splitlines() if l.startswith('PRELOAD_EQUAL ')]
-        report['preload_equal'] = (found[-1] if found else
-                                   f'no PRELOAD_EQUAL line, exit code {r.returncode}: {r.stderr[-1000:]}')
-    except subprocess.TimeoutExpired:
-        report['preload_equal'] = 'no PRELOAD_EQUAL line: timeout after 1800 s'
+              python=sys.version.split()[0], nproc=os.cpu_count(), weights=[os.path.basename(w) for w in WEIGHTS])
 _save()
+def ram():
+    mem = dict(l.split(':', 1) for l in open('/proc/meminfo'))
+    report.update(ram_total_gb=round(int(mem['MemTotal'].split()[0]) / 2**20, 1),
+                  ram_available_gb=round(int(mem['MemAvailable'].split()[0]) / 2**20, 1))
+def space():
+    report.update(shm=_space('/dev/shm'), tmp=_space(tempfile.gettempdir()))
+ROOT = None
+def dataset():   # the one directory with index.npy and images.bin among the mounted datasets
+    global ROOT
+    ROOT = find_root(parse_args(['--path_to_datasets=/tmp']))
+    report.update(dataset=ROOT, dataset_files=sorted(os.listdir(ROOT)))
+def rows():
+    idx = np.load(os.path.join(ROOT, 'index.npy'))
+    counts = {f'{s}/{v}': int(((idx['split'] == i) & (idx['variant'] == j)).sum())
+              for i, s in enumerate(SPLITS) for j, v in enumerate(VARIANTS)}
+    report.update(rows=counts, rows_ok=counts == EXPECTED_ROWS)
+def sha():
+    listed = dict(reversed(l.split()) for l in open(os.path.join(ROOT, 'SHA256.txt')) if l.strip())
+    report['sha_ok'] = {n: _sha256(os.path.join(ROOT, n)) == listed.get(n) for n in ('index.npy', 'images.bin')}
+def preload_equal():   # the two data paths on this GPU: the plain loader against --highsym_preload gpu
+    r = subprocess.run([sys.executable, '-u', 'scripts/highsym_bench.py', '--check_preload', '--root', ROOT],
+                       capture_output=True, text=True, timeout=1800, env={**os.environ, 'PYTHONUNBUFFERED': '1'})
+    print(r.stdout[-3000:], r.stderr[-3000:], flush=True)
+    found = [l for l in r.stdout.splitlines() if l.startswith('PRELOAD_EQUAL ')]
+    if not found:
+        raise RuntimeError(f'no PRELOAD_EQUAL line, exit code {r.returncode}: {r.stderr[-1000:]}')
+    report['preload_equal'] = found[-1]
+for name, fn in (('ram', ram), ('space', space), ('dataset', dataset)):
+    _block(name, fn)
+if ROOT:
+    for name, fn in (('rows', rows), ('sha', sha), ('preload_equal', preload_equal)):
+        _block(name, fn)
 print('CANARY', json.dumps(report), flush=True)
 os.chdir('/kaggle/working')
 shutil.rmtree('/kaggle/working/GA-Research', ignore_errors=True)   # the output keeps canary.json only
@@ -122,7 +136,8 @@ assert rc == 0, f'highsym_bench.py exited with code {rc}'
 def bench_args(a) -> list[str]:
     """The options of scripts/highsym_bench.py a bench kernel runs with (without --root and --out)."""
     return ["--series", a.series, "--steps", str(a.steps), "--images", str(a.images), "--timing_every",
-            str(a.timing_every), *(["--only", *a.only] if a.only else []), *(["--synthetic"] if a.synthetic else [])]
+            str(a.timing_every), "--timeout", f"{a.timeout:g}", *(["--only", *a.only] if a.only else []),
+            *(["--synthetic"] if a.synthetic else [])]
 
 
 def main(argv=None) -> Path:
@@ -136,14 +151,25 @@ def main(argv=None) -> Path:
     ap.add_argument("--steps", type=int, default=STEPS)
     ap.add_argument("--images", type=int, default=IMAGES)
     ap.add_argument("--timing_every", type=int, default=EVERY)
+    ap.add_argument("--timeout", type=float, default=TIMEOUT, help="seconds a configuration may run")
     ap.add_argument("--only", nargs="+", metavar="NAME")
     ap.add_argument("--synthetic", action="store_true")
+    ap.add_argument("--tag", help="letters, digits, dashes appended to the slug: one kernel id per part of a series "
+                                  "(needed with --only)")
     a = ap.parse_args(argv)
     if a.kind == "bench" and not a.series:
         ap.error("--kind bench needs --series")
+    if a.kind == "bench" and a.only and not a.tag:
+        ap.error("--only needs a --tag: two parts of one series pushed from one account would share the kernel id")
+    if a.tag is not None and not re.fullmatch(r"[A-Za-z0-9-]+", a.tag):
+        ap.error(f"--tag {a.tag!r}: letters, digits and dashes only")
 
     shape, competitions, n_gpus, gpu = ACCEL[a.accel]
     slug = f"hsym-canary-{a.accel}" if a.kind == "canary" else f"hsym-bench-{a.series.replace('_', '-')}-{a.accel}"
+    if a.tag:
+        slug += f"-{a.tag.lower()}"
+    if len(slug) > SLUG_MAX:
+        ap.error(f"the slug {slug} is longer than Kaggle's {SLUG_MAX} characters: shorten --tag")
     args = bench_args(a) if a.kind == "bench" else []
     code, commit = ("", "stub") if a.code == "stub" else code_archive()
     wheels = json.loads((Path(__file__).parent / "kernel_assets" / "gatr_wheels.json").read_text())
