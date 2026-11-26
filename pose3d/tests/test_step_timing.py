@@ -345,6 +345,12 @@ def test_metrics_line():
     _, fields = timing.parse_line(timing.metrics_line(1, 0.5, 0.25, None))
     assert fields["val_loss"] == 0.25 and fields["mre"] != fields["mre"]
     assert "EPOCH_METRICS" in timing.TAGS
+    # Nine significant digits (the short-training verdict compares differences of the order of 0.001); a tensor's
+    # value and a float32 are read as floats.
+    line = timing.metrics_line(3, 0.123456789, torch.tensor(1.0 / 3), 12.3456789012)
+    assert line == "EPOCH_METRICS epoch=3 train_loss=0.123456789 val_loss=0.333333343 mre=12.3456789"
+    assert timing.parse_line(line)[1]["train_loss"] == 0.123456789
+    assert timing.metrics_line(1, None, None, None) == "EPOCH_METRICS epoch=1 train_loss=nan val_loss=nan mre=nan"
 
 
 def test_peak_mem_mb(monkeypatch):

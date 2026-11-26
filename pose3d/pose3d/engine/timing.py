@@ -6,10 +6,11 @@ synchronised at both edges of each of its parts, so a part is the device's time 
 other steps only read the clock at their two ends.
 
 The lines below are parsed back by `parse_line` (a later script reads them from the Kaggle logs), so their format is
-a contract: `TAG key=value ...`, no spaces inside a value, `_ms` milliseconds, `_s` and start-up marks seconds. Each
-is written by `emit` in one write of the line and its newline, then flushed (print writes the newline apart, and another
-rank's output, TORCH_LOGS' on stderr, could land between them); `parse_line` reads the key=value words up to the first
-word without `=`, so output glued on after the line, past a space, is ignored.
+a contract: `TAG key=value ...`, no spaces inside a value, `_ms` milliseconds, `_s` and start-up marks seconds, floats
+with three decimals (EPOCH_METRICS' values: 9 significant digits). Each is written by `emit` in one write of the line
+and its newline, then flushed (print writes the newline apart, and another rank's output, TORCH_LOGS' on stderr, could
+land between them); `parse_line` reads the key=value words up to the first word without `=`, so output glued on after
+the line, past a space, is ignored.
 
     STEP_TIMING  once per training epoch (rank 0): medians over the measured steps
     EVAL_TIMING  once per evaluation (rank 0): medians over the measured batches
@@ -278,11 +279,17 @@ def epoch_line(epoch: int, train_s: float, val_loss_s: float, eval_s: float, tot
     return _line("EPOCH_TIMING", epoch=epoch, train_s=train_s, val_loss_s=val_loss_s, eval_s=eval_s, total_s=total_s)
 
 
-def metrics_line(epoch: int, train_loss: float, val_loss, mre) -> str:
-    """EPOCH_METRICS epoch=.. train_loss=.. val_loss=.. mre=.. (nan for a loss or an error that was not measured)."""
-    nan = float("nan")
-    return _line("EPOCH_METRICS", epoch=epoch, train_loss=float(train_loss),
-                 val_loss=nan if val_loss is None else float(val_loss), mre=nan if mre is None else float(mre))
+def _significant(value) -> str:
+    """`value` with 9 significant digits; nan for None."""
+    return "nan" if value is None else f"{float(value):.9g}"
+
+
+def metrics_line(epoch: int, train_loss, val_loss, mre) -> str:
+    """EPOCH_METRICS epoch=.. train_loss=.. val_loss=.. mre=.., the three values with 9 significant digits (nan for one
+    that was not measured): scripts/highsym_trial.py compares their differences, which are of the order of the 0.001
+    that the other lines' three decimals would round away."""
+    return _line("EPOCH_METRICS", epoch=epoch, train_loss=_significant(train_loss), val_loss=_significant(val_loss),
+                 mre=_significant(mre))
 
 
 def peak_mem_mb(device) -> float:

@@ -9,9 +9,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import highsym_pack  # noqa: E402
 import highsym_trial  # noqa: E402
+from highsym_bench import parse_log  # noqa: E402
 from highsym_pack import check_jobs, main  # noqa: E402
 from highsym_trial import verdict  # noqa: E402
 
+from pose3d.engine.timing import metrics_line  # noqa: E402
 
 def job(name, gpus, flags=()):
     return dict(name=name, gpus=list(gpus), flags=list(flags))
@@ -141,6 +143,17 @@ def test_verdict_fail_names_the_row():
     assert got["verdict"] == "fail"
     bad = [r for r in got["rows"] if not r["ok"]]
     assert bad and bad[0]["metric"] == "train_loss" and bad[0]["epoch"] == 1.0
+
+
+def test_the_verdict_after_the_epoch_metrics_line_is_the_verdict_on_the_numbers():
+    """base0 0.1234, base1 0.1249, option 0.1252: d_opt 0.0018 > d_seed 0.0015 is `fail`; rounded to 0.001 both
+    distances would be 0.002, a tie, and `pass`. The other way: 0.12549, 0.12451, 0.12599 is `pass` (0.0005 against
+    0.00098), and rounded it would be `fail` (0.001 against 0)."""
+    def through_the_log(train_loss):
+        return parse_log(metrics_line(1, train_loss, 0.5, 10.0) + "\n")["metrics"]
+
+    assert verdict(*map(through_the_log, (0.1234, 0.1249, 0.1252)))["verdict"] == "fail"
+    assert verdict(*map(through_the_log, (0.12549, 0.12451, 0.12599)))["verdict"] == "pass"
 
 
 def test_verdict_missing_epoch():
