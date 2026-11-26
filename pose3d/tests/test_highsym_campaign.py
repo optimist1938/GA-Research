@@ -41,7 +41,7 @@ def test_segment_hours():
 def test_slug_and_timeout():
     assert hc.slug("a", 1) == "hsym-pack-t4x2-train-a-s01" and hc.slug("b", 12) == "hsym-pack-t4x2-train-b-s12"
     assert hc.tag("a", 1) == "train-a-s01"
-    assert hc.pack_timeout(10.5) == 10.5 * 3600 + 3600 <= 11.6 * 3600      # inside Kaggle's 12 hours
+    assert hc.pack_timeout(10.5) == 10.5 * 3600 + 4500 <= 11.8 * 3600      # room for GATr-cos's final evaluation, inside 12 h
 
 
 def test_first_session_stops_early_and_has_no_resume():
@@ -155,18 +155,18 @@ def clean_first():
 
 
 def test_judge_accepts_a_clean_session():
-    assert hc.judge(clean_first(), {}, first_session=True) == []
+    assert hc.judge(clean_first(), {}, 1) == ([], [])
     before = hc.advance({}, clean_first())
     assert before[GATR]["epochs_done"] == 10 and before[DIT]["epochs_done"] == 16 and not before[GATR]["finished"]
     later = [read(GATR, epochs=[11, 12], losses=[0.52, 0.5], train_s=[1700.0, 1650.0], resumed=11),
              read(DIT, epochs=[17, 18], losses=[1.18, 1.15], train_s=[1100.0, 1090.0], resumed=17)]
-    assert hc.judge(later, before, first_session=False) == []
+    assert hc.judge(later, before, 2) == ([], [])
     after = hc.advance(before, later)
     assert after[GATR]["epochs_done"] == 12 and after[GATR]["losses"][-3:] == [0.55, 0.52, 0.5]
 
 
-def reasons(jobs, before=None, first=False):
-    return " | ".join(hc.judge(jobs, before or {}, first_session=first))
+def reasons(jobs, before=None, first=False, no=2):
+    return " | ".join(hc.judge(jobs, before or {}, 1 if first else no)[0])
 
 
 def test_judge_names_each_stop_rule():
@@ -179,8 +179,14 @@ def test_judge_names_each_stop_rule():
     assert "epoch 11" in reasons([read(GATR, **{**resumed, "resumed": 1})], before)      # it began again from the start
     assert "epoch 11" in reasons([read(GATR, **{**resumed, "resumed": None})], before)   # it did not resume at all
     assert "resumed" in reasons([read(GATR, epochs=[1, 2], losses=[1.0, 0.9], train_s=[1700.0, 1650.0], resumed=5)], {})
-    jump = reasons([read(GATR, **{**resumed, "losses": [0.9, 0.5]})], before)            # 0.55 -> 0.9 after 0.05 steps
+    jumped = [read(GATR, **{**resumed, "losses": [0.9, 0.5]})]                          # 0.55 -> 0.9 after 0.05 steps
+    jump = reasons(jumped, before)
     assert "loss" in jump and "0.9" in jump
+    # The loss rule halts at the first resume (the design's "second session"); later a resume is another draw of the
+    # data order, so there it is a warning in the log and the chain goes on.
+    halting, warned = hc.judge(jumped, before, 5)
+    assert halting == [] and len(warned) == 1 and "0.9" in warned[0]
+    assert "epoch 11" in reasons([read(GATR, **{**resumed, "resumed": 1})], before, no=5)   # the epoch check stays
     slow = [read(GATR, epochs=list(range(1, 11)), losses=[1.0] * 10, train_s=[2100.0] + [2100.0] * 9)]
     assert "forecast" in reasons(slow, first=True) and reasons(slow, first=False) == ""
     fast = [read(I2S, epochs=list(range(1, 11)), losses=[1.0] * 10, train_s=[300.0] * 10)]
@@ -200,6 +206,19 @@ def test_advance_keeps_what_a_crashed_session_did_not_change():
     assert after[DIT] == before[DIT] and after[GATR] == before[GATR]
     final = read(DIT, epochs=[99, 100], losses=[0.3, 0.3], train_s=[1100.0, 1100.0], resumed=99, segment=False, final=True)
     assert hc.advance(before, [final])[DIT]["finished"]
+
+
+def test_a_session_that_only_evaluated_finishes_the_run():
+    """All 100 epochs were done, the final evaluation died; the next session resumes at "epoch 101", only evaluates
+    and prints HS_FINAL without one EPOCH_METRICS line."""
+    before = {DIT: dict(epochs_done=100, finished=False, losses=[0.3] * 100)}
+    log = ("RESUMED from /kaggle/input/x/run.latest.pth at epoch 101 / 100\nHS_CHECKPOINT /kaggle/working/run.final.pth\n"
+           "HS_FINAL variant=all classes=10 median=3.000 class_mean=4.000 acc5=0.7 acc15=0.9 acc30=1.0 n=6545\n")
+    job = hc.read_job(row_of(DIT, log), log)
+    assert job["epochs_done"] is None and job["finished"]
+    assert hc.judge([job], before, 7) == ([], [])
+    after = hc.advance(before, [job])
+    assert after[DIT]["finished"] and after[DIT]["epochs_done"] == 100 and hc.chain_done(B, {I2S: after[DIT], WIG: after[DIT]})
 
 
 def test_state_round_trip_is_atomic(tmp_path, monkeypatch):
@@ -228,6 +247,15 @@ def test_quota_spent_adds_the_sessions():
                                         dict(quota_before=19.1, quota_after=None, hours=10.5)]
     state["chains"]["b"]["sessions"] = [dict(quota_before=22.6, quota_after=21.4, hours=1.5)]
     assert math.isclose(hc.quota_spent(state), 4.9 + 10.5 + 1.2)
+
+
+def test_quota_spent_uses_the_clock_across_the_weekly_refresh():
+    state = hc.new_state()
+    # 8.5 h before, 27 h after: the quota was refilled while the session ran (7 hours on the clock).
+    state["chains"]["a"]["sessions"] = [dict(quota_before=8.5, quota_after=27.0, hours=8.0, pushed_at=1000.0, closed_at=1000.0 + 7 * 3600),
+                                        dict(quota_before=27.0, quota_after=None, hours=10.5, pushed_at=5000.0, closed_at=5000.0 + 5 * 3600),
+                                        dict(quota_before=27.0, quota_after=None, hours=10.5, pushed_at=9000.0)]
+    assert math.isclose(hc.quota_spent(state), 7.0 + 5.0 + 10.5)
 
 
 # ---- the runner, with Kaggle faked ----------------------------------------------------------------------------------
@@ -489,3 +517,142 @@ def test_status_says_not_found_only_when_the_listing_agrees(monkeypatch):
     assert kaggle.push("account3", "dir") == (True, answers["push"][1])
     answers["push"] = (0, "Kernel push error: Maximum batch GPU session count of 2 reached.")
     assert kaggle.push("account3", "dir")[0] is False
+
+
+# ---- what the review of the runner found ----------------------------------------------------------------------------
+
+def test_a_session_whose_log_is_not_fetched_is_not_judged(world):
+    world["run"](only="a")
+    kaggle = world["kaggle"]
+    kaggle.statuses[REF_A1], kaggle.outputs[REF_A1] = "COMPLETE", FIRST_A
+    fetch = kaggle.fetch
+
+    def partial(account, ref, directory, pattern):
+        fetch(account, ref, directory, pattern)
+        (Path(directory) / f"pack_{DIT}.log").unlink()                # the download stopped after pack.json
+    kaggle.fetch = partial
+    lines = world["run"](now=5000.0, only="a")
+    chain = world["state"]["chains"]["a"]
+    assert chain["halted"] == [] and chain["sessions"][0]["status"] != "DONE" and chain["progress"] == {}
+    assert any("not fetched" in line for line in lines)
+    kaggle.fetch = fetch
+    world["run"](now=6000.0, only="a")
+    assert chain["sessions"][0]["status"] == "DONE" and chain["progress"][DIT]["epochs_done"] == 16
+
+
+def test_a_finished_run_needs_its_arrays(world):
+    world["state"]["chains"]["b"]["progress"] = {I2S: dict(epochs_done=98, finished=False, losses=[0.3] * 98),
+                                                 WIG: dict(epochs_done=100, finished=True, losses=[])}
+    world["state"]["chains"]["b"]["sessions"] = [dict(no=1, slug="hsym-pack-t4x2-train-b-s01", ref=REF_B1, status="DONE",
+                                                      hours=10.5, quota_before=22.6, quota_after=12.0, jobs=[I2S, WIG],
+                                                      epochs={I2S: 98, WIG: 100}, pushed_at=0.0, closed_at=1.0)]
+    world["run"](only="b")
+    ref = "avgurpetrovich/hsym-pack-t4x2-train-b-s02"
+    kaggle = world["kaggle"]
+    kaggle.statuses[ref] = "COMPLETE"
+    kaggle.outputs[ref] = {I2S: (log_of([99, 100], [0.3, 0.3], [380.0, 380.0], resumed=99, segment=False, final=True), 0)}
+    world["run"](now=5000.0, only="b")
+    chain = world["state"]["chains"]["b"]
+    assert chain["sessions"][1]["status"] != "DONE" and chain["halted"] == []      # HS_FINAL in the log, no npz yet
+    (world["out"] / "hsym-pack-t4x2-train-b-s02" / f"{I2S}.hs_eval.npz").write_bytes(b"npz")
+    world["run"](now=6000.0, only="b")
+    assert chain["sessions"][1]["status"] == "DONE" and chain["progress"][I2S]["finished"] and hc.chain_done(B, chain["progress"])
+
+
+def test_a_kernel_the_state_does_not_know_halts_instead_of_being_pushed_over(world):
+    """A fresh state (a wrong --state path, say) while the first sessions are running on Kaggle."""
+    world["kaggle"].statuses[REF_A1] = "RUNNING"
+    lines = world["run"](only="a")
+    chain = world["state"]["chains"]["a"]
+    assert world["kaggle"].pushes == [] and chain["sessions"] == []
+    assert chain["halted"] and "already exists" in chain["halted"][0] and REF_A1 in chain["halted"][0]
+    assert any("HALT" in line for line in lines)
+
+
+def test_no_answer_about_a_new_kernel_means_wait(world):
+    world["kaggle"].statuses[REF_A1] = "UNKNOWN"
+    lines = world["run"](only="a")
+    assert world["kaggle"].pushes == [] and world["state"]["chains"]["a"] == dict(sessions=[], halted=[], progress={})
+    assert any("no answer" in line for line in lines)
+
+
+def test_the_next_session_mounts_the_last_one_that_left_checkpoints(world):
+    world["run"](only="a")
+    kaggle = world["kaggle"]
+    kaggle.statuses[REF_A1], kaggle.outputs[REF_A1] = "COMPLETE", FIRST_A
+    world["run"](now=20000.0, only="a")                               # session 2 pushed, resumes session 1
+    kaggle.statuses[REF_A2] = "ERROR"                                 # it died before the pack wrote anything
+    for i in range(hc.FETCH_ATTEMPTS):
+        world["run"](now=30000.0 + i, only="a")
+    chain = world["state"]["chains"]["a"]
+    assert chain["halted"]
+    chain["halted"] = []                                              # the user looked and lets it go on
+    world["run"](now=40000.0, only="a")
+    assert world["calls"][-1]["slug"] == "hsym-pack-t4x2-train-a-s03" and world["calls"][-1]["resume_kernel"] == REF_A1
+
+
+def test_changed_training_code_halts_before_the_next_session(world):
+    world["run"](only="a")
+    assert world["state"]["commit"]                                   # the code of the first session is the campaign's
+    kaggle = world["kaggle"]
+    kaggle.statuses[REF_A1], kaggle.outputs[REF_A1] = "COMPLETE", FIRST_A
+    world["run"](now=20000.0, only="a", code_changed=lambda pinned: ["pose3d/pose3d/engine/trainer.py"])
+    chain = world["state"]["chains"]["a"]
+    assert len(chain["sessions"]) == 1 and len(kaggle.pushes) == 1
+    assert chain["halted"] and "trainer.py" in chain["halted"][0] and world["state"]["commit"] in chain["halted"][0]
+
+
+def test_an_exception_in_one_chain_does_not_stop_the_other(world):
+    def make(owner, slug, jobs, timeout, resume_kernel, out):
+        if owner == "saudabubin":
+            raise SystemExit(2)                                       # argparse's error inside the kernel generator
+        return fake_make_kernel(world["calls"])(owner, slug, jobs, timeout, resume_kernel, out)
+
+    lines = hc.step(world["state"], world["kaggle"], make, 1000.0, world["out"])
+    assert world["kaggle"].pushes == [("account5", REF_B1)]
+    assert any("ERROR chain a" in line and "SystemExit" in line for line in lines)
+    assert world["state"]["chains"]["a"]["sessions"][0]["status"] == "PUSHING"       # looked at again on the next pass
+
+
+def test_unanswered_status_is_logged_once_per_streak(world):
+    world["run"](only="a")
+    world["kaggle"].statuses[REF_A1] = "UNKNOWN"
+    memo = {}
+    first = world["run"](now=2000.0, only="a", memo=memo)
+    second = world["run"](now=3000.0, only="a", memo=memo)
+    assert any("no answer" in line and REF_A1 in line for line in first) and second == []
+    world["kaggle"].statuses[REF_A1] = "RUNNING"
+    world["run"](now=4000.0, only="a", memo=memo)
+    world["kaggle"].statuses[REF_A1] = "UNKNOWN"
+    assert any("no answer" in line for line in world["run"](now=5000.0, only="a", memo=memo))
+
+
+def test_starting_needs_the_state_file_or_new(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        hc.main(["--state", str(tmp_path / "typo" / "campaign.json"), "--once"])
+    assert "--new" in capsys.readouterr().err and not (tmp_path / "typo").exists()
+
+
+def test_two_campaigns_cannot_share_a_state_file(tmp_path, capsys):
+    path = tmp_path / "campaign.json"
+    hc.save_state(path, hc.new_state())
+    with hc.locked(path):
+        with pytest.raises(SystemExit):
+            hc.main(["--state", str(path), "--once"])
+    assert "another" in capsys.readouterr().err
+    with hc.locked(path):                                             # released: it can be taken again
+        pass
+
+
+def test_calls_tell_the_wrapper_when_to_give_up(monkeypatch):
+    seen = {}
+
+    def run(cmd, env=None, timeout=None, **kwargs):
+        seen.update(env=env, timeout=timeout)
+        from types import SimpleNamespace
+        return SimpleNamespace(returncode=0, stdout="x", stderr="")
+
+    import subprocess
+    monkeypatch.setattr(subprocess, "run", run)
+    hc.Kaggle(kg="kg.py")._call("account3", "kernels", "status", "a/b", timeout=90)
+    assert seen["env"]["KG_TIMEOUT"] == "90" and seen["timeout"] > 90      # kg.py ends the CLI itself, then we give up

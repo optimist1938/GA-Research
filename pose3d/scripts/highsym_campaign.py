@@ -9,8 +9,11 @@ is GATr-cos + DiT, chain B (account5) Image2Sphere + Wigner-D; when one training
 is not, the free GPU trains CHAINS[...]["spare"].
 
 Everything the campaign knows is in the state file, saved after every change: start the same command again after a
-reboot and it goes on. A chain that breaks a stop rule (`judge`) is halted, with the reasons in the state, and is
-left alone until `halted` is emptied by hand.
+reboot and it goes on (a first start needs --new: a missing file is otherwise taken for a mistyped path). One process
+per state file (a lock beside it). A chain that breaks a stop rule (`judge`) is halted, with the reasons in the state,
+and is left alone until `halted` is emptied by hand: STOP the process first, edit the file, start again; a running
+process rewrites the file from its memory. The sessions run the code of the commit in the state's `commit`; if the
+training code changes afterwards the chain halts instead of mixing two versions in one run.
 """
 import json
 import math
@@ -40,8 +43,12 @@ MIN_QUOTA = 1.5             # below this the chain waits for the weekly refresh
 QUOTA_CAP = 75.0            # hours the whole campaign may spend
 EPOCH_TOLERANCE = 0.20      # first session: measured epoch against EPOCH_S
 MIN_GRAD_SCALE = 1024       # GATr-cos, fp16 backbone: the GradScaler's scale after an epoch
-PACK_SLACK_S = 3600         # the pack may run this long after --segment_hours (the final evaluation)
+PACK_SLACK_S = 4500         # the pack may run this long after --segment_hours: GATr-cos's final evaluation is ~48 min
 LOSS_JUMP = 3.0             # after a resume: times the largest step among the last three epochs before it
+# What a session's code is made of: a change here between two sessions of a run would mix two versions.
+CODE_PATHS = ("pose3d", "scripts/sym_recipes.py", "scripts/highsym_recipes.py", "scripts/highsym_pack.py",
+              "scripts/highsym_bench.py", "scripts/make_speed_kernel.py", "scripts/make_sym_kernel.py",
+              "scripts/kernel_assets")
 RUN = re.compile(r"hsym_(?P<model>[a-z0-9_]+)_" + ACCEL + r"_s(?P<seed>\d+)")
 RESUMED = re.compile(r"^RESUMED from \S+ at epoch (\d+) / \d+", re.M)
 GRAD_SCALE = re.compile(r"^GRAD_SCALE scale=(\S+)", re.M)
@@ -150,10 +157,15 @@ def read_job(row: dict, log: str) -> dict:
                 min_grad_scale=min(scales) if scales else None)
 
 
-def judge(jobs: list[dict], before: dict, first_session: bool) -> list[str]:
-    """The reasons to halt the chain after a session (section 7 of the design); [] means go on. `jobs`: read_job of
-    every training of the session; `before`: the chain's progress before it."""
-    reasons = []
+def judge(jobs: list[dict], before: dict, session_no: int) -> tuple[list[str], list[str]]:
+    """(reasons to halt the chain, warnings) after its session number `session_no` (section 7 of the design); no
+    reasons means go on. `jobs`: read_job of every training of the session; `before`: the chain's progress before it.
+
+    The forecast rule belongs to the first session. The loss rule halts at the first resume, the design's "second
+    session"; later a resumed epoch is another draw of the data order and the rule would fire by chance now and then
+    over a dozen resumes, so there it only warns."""
+    reasons, warnings = [], []
+    first_session = session_no == 1
     for job in jobs:
         name, prior = job["name"], before.get(job["name"], {})
         if job["rc"] != 0:
@@ -174,8 +186,9 @@ def judge(jobs: list[dict], before: dict, first_session: bool) -> list[str]:
         if done and len(history) == 3 and _finite(first_loss):
             step = max(abs(history[1] - history[0]), abs(history[2] - history[1]))
             if first_loss - history[-1] > LOSS_JUMP * step:
-                reasons.append(f"{name}: the loss after the resume is {first_loss:.4g}, it was {history[-1]:.4g} before "
-                               f"(the last steps were at most {step:.3g})")
+                (reasons if session_no == 2 else warnings).append(
+                    f"{name}: the loss after the resume is {first_loss:.4g}, it was {history[-1]:.4g} before "
+                    f"(the last steps were at most {step:.3g})")
         forecast = EPOCH_S.get(job["model"])
         if first_session and forecast and job["epoch_s"] is not None:
             off = job["epoch_s"] / forecast - 1
@@ -185,15 +198,17 @@ def judge(jobs: list[dict], before: dict, first_session: bool) -> list[str]:
         if job["model"] == "gatr_cos" and job["min_grad_scale"] is not None and job["min_grad_scale"] < MIN_GRAD_SCALE:
             reasons.append(f"{name}: the GradScaler's scale fell to {job['min_grad_scale']:g} "
                            f"(below {MIN_GRAD_SCALE}: fp16 skips many steps)")
-    return reasons
+    return reasons, warnings
 
 
 def advance(progress: dict, jobs: list[dict]) -> dict:
     """The chain's progress after a session: epochs done, finished, the training losses by epoch (a list)."""
     out = {name: dict(p, losses=list(p.get("losses", []))) for name, p in progress.items()}
     for job in jobs:
-        if job["epochs_done"] is None:
-            continue                                    # the session did not finish an epoch of this training
+        if job["epochs_done"] is None:                  # the session did not finish an epoch of this training ...
+            if job["finished"] and job["name"] in out:  # ... but it may have run the final evaluation alone
+                out[job["name"]]["finished"] = True
+            continue
         entry = out.setdefault(job["name"], dict(epochs_done=0, finished=False, losses=[]))
         for epoch in sorted(job["losses"]):
             if epoch > entry["epochs_done"]:
@@ -232,12 +247,17 @@ def save_state(path, state: dict) -> None:
 
 
 def quota_spent(state: dict) -> float:
-    """Hours of quota the campaign's sessions cost: measured when both readings exist, else the session's planned hours."""
+    """Hours of quota the campaign's sessions cost. A session's cost is the drop of the account's quota over it; when
+    that is not a drop (the weekly refresh came in between) or a reading is missing, its time on the clock (a
+    2 x T4 session costs its wall time); for a session that has not ended, its planned hours."""
     total = 0.0
     for chain in state["chains"].values():
         for s in chain["sessions"]:
-            if _finite(s.get("quota_before")) and _finite(s.get("quota_after")):
+            start, end = s.get("pushed_at", s.get("created_at")), s.get("closed_at")
+            if _finite(s.get("quota_before")) and _finite(s.get("quota_after")) and s["quota_before"] >= s["quota_after"]:
                 total += s["quota_before"] - s["quota_after"]
+            elif _finite(start) and _finite(end) and end >= start:
+                total += (end - start) / 3600
             else:
                 total += s.get("hours") or 0.0
     return total
@@ -295,7 +315,10 @@ class Kaggle:
         import subprocess
 
         try:
-            r = subprocess.run([sys.executable, self.kg, account, *args], capture_output=True, text=True, timeout=timeout)
+            # kg.py ends the kaggle CLI itself after KG_TIMEOUT seconds; killing kg.py alone would leave the CLI behind
+            # (a push that lands later, a download still writing).
+            r = subprocess.run([sys.executable, self.kg, account, *args], capture_output=True, text=True,
+                               timeout=timeout + 30, env={**os.environ, "KG_TIMEOUT": f"{timeout:g}"})
             return r.returncode, (r.stdout + r.stderr).strip()
         except subprocess.TimeoutExpired:
             return 1, "timeout"
@@ -345,39 +368,69 @@ def _commit() -> str:
     return r.stdout.strip() or "unknown"
 
 
+def code_changed(pinned: str) -> list[str]:
+    """The files of CODE_PATHS that differ between the commit `pinned` and HEAD (what a new kernel would carry)."""
+    import subprocess
+
+    r = subprocess.run(["git", "diff", "--name-only", pinned, "HEAD", "--", *CODE_PATHS],
+                       cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True)
+    if r.returncode != 0:
+        return [f"git diff {pinned} HEAD failed: {r.stderr.strip()[-200:]}"]
+    return [line for line in r.stdout.splitlines() if line.strip()]
+
+
 def _halt(chain_state: dict, reasons: list[str], lines: list[str], name: str) -> None:
     chain_state["halted"] = [*chain_state["halted"], *reasons]
     lines += [f"HALT chain {name}: {reason}" for reason in reasons]
 
 
-def _close(state, name, session, status, kaggle, out_dir, lines) -> bool:
-    """Read an ended session into the state; False while its output is not there yet."""
+def _missing_output(directory: Path, rows) -> str | None:
+    """What of an ended session's output is not on disk yet (downloads come file by file and may stop half way)."""
+    if rows is None:
+        return "pack.json"
+    for row in rows:
+        log = directory / f"pack_{row['name']}.log"
+        if not log.exists():
+            return log.name
+        if "\nHS_FINAL variant=all " in "\n" + log.read_text(errors="replace") and \
+                not (directory / f"{row['name']}.hs_eval.npz").exists():
+            return f"{row['name']}.hs_eval.npz"
+    return None
+
+
+def _close(state, name, session, status, kaggle, out_dir, now, lines) -> bool:
+    """Read an ended session into the state; False while its output is not all there yet."""
     chain, c = CHAINS[name], state["chains"][name]
     directory = Path(out_dir) / session["slug"]
     kaggle.fetch(chain["account"], session["ref"], directory, FETCH)
-    reasons = [] if status == "COMPLETE" else [f"kernel status {status}"]
+    reasons, warnings = ([] if status == "COMPLETE" else [f"kernel status {status}"]), []
     pack = directory / "pack.json"
-    if not pack.exists():
+    try:
+        rows = json.loads(pack.read_text()) if pack.exists() else None
+    except ValueError:
+        rows = None                                      # half a file
+    missing = _missing_output(directory, rows)
+    if missing:
         session["fetch_attempts"] = session.get("fetch_attempts", 0) + 1
         if session["fetch_attempts"] < FETCH_ATTEMPTS:
-            lines.append(f"chain {name}: {session['ref']} ended as {status}, its pack.json is not fetched yet "
+            lines.append(f"chain {name}: {session['ref']} ended as {status}, {missing} is not fetched yet "
                          f"(attempt {session['fetch_attempts']} of {FETCH_ATTEMPTS})")
             return False
-        reasons.append(f"{session['ref']} ended as {status} and left no pack.json (it died before the pack wrote it, "
-                       f"or the output cannot be fetched)")
+        reasons.append(f"{session['ref']} ended as {status} and its {missing} could not be fetched in "
+                       f"{FETCH_ATTEMPTS} passes (pack.json missing: the session died before the pack wrote it)")
         jobs = []
     else:
-        jobs = []
-        for row in json.loads(pack.read_text()):
-            log = directory / f"pack_{row['name']}.log"
-            jobs.append(read_job(row, log.read_text(errors="replace") if log.exists() else ""))
-        reasons += judge(jobs, c["progress"], first_session=session["no"] == 1)
+        jobs = [read_job(row, (directory / f"pack_{row['name']}.log").read_text(errors="replace")) for row in rows]
+        halting, warnings = judge(jobs, c["progress"], session["no"])
+        reasons += halting
         c["progress"] = advance(c["progress"], jobs)
-    session.update(status="DONE", ended_as=status, reasons=reasons, quota_after=kaggle.quota(chain["account"]),
+    session.update(status="DONE", ended_as=status, reasons=reasons, warnings=warnings, closed_at=now,
+                   quota_after=kaggle.quota(chain["account"]),
                    epochs={j["name"]: j["epochs_done"] for j in jobs}, epoch_s={j["name"]: j["epoch_s"] for j in jobs},
                    finished=[j["name"] for j in jobs if j["finished"]])
     lines.append(f"chain {name}: {session['ref']} ended as {status}: " + ", ".join(
         f"{j['name']} epoch {j['epochs_done']}" + (" FINISHED" if j["finished"] else "") for j in jobs))
+    lines += [f"WARN chain {name}: {w}" for w in warnings]
     if reasons:
         _halt(c, reasons, lines, name)
     spent = quota_spent(state)
@@ -389,9 +442,8 @@ def _close(state, name, session, status, kaggle, out_dir, lines) -> bool:
 
 def _push(state, name, session, kaggle, make, now, out_dir, save, lines) -> None:
     chain = CHAINS[name]
-    resume = session.get("resume_kernel")
-    directory = make(chain["owner"], session["slug"], session["job_list"], pack_timeout(session["hours"]), resume,
-                     Path(out_dir) / session["slug"] / "kernel_src")
+    directory = make(chain["owner"], session["slug"], session["job_list"], pack_timeout(session["hours"]),
+                     session.get("resume_kernel"), Path(out_dir) / session["slug"] / "kernel_src")
     save()                                               # PUSHING is on disk before Kaggle is asked
     ok, text = kaggle.push(chain["account"], directory)
     if ok:
@@ -406,52 +458,117 @@ def _push(state, name, session, kaggle, make, now, out_dir, save, lines) -> None
         lines.append(f"chain {name}: push of {session['ref']} failed, will be looked at again: {text[-200:]!r}")
 
 
-def step(state: dict, kaggle, make, now: float, out_dir, save=lambda: None, only=None) -> list[str]:
-    """One pass over the chains: poll a running session, read an ended one, push the next. Returns log lines."""
+def _silent(memo, key, lines, text) -> None:
+    """Log `text` once per streak of the condition `key` (a pass every few minutes would fill the log)."""
+    if memo is None or not memo.get(key):
+        lines.append(text)
+    if memo is not None:
+        memo[key] = True
+
+
+def _chain_step(state, name, kaggle, make, now, out_dir, save, changed, memo, lines) -> None:
+    chain, c = CHAINS[name], state["chains"][name]
+    if c["halted"]:
+        return
+    session = c["sessions"][-1] if c["sessions"] else None
+    if session and session["status"] != "DONE":
+        status = kaggle.status(chain["account"], session["ref"])
+        if status == "UNKNOWN":                          # no answer is not an answer
+            _silent(memo, name, lines, f"chain {name}: no answer about {session['ref']} (it is asked again every pass)")
+            return
+        if session["status"] == "PUSHING" and status == "NOT_FOUND":
+            _push(state, name, session, kaggle, make, now, out_dir, save, lines)
+            return
+        if status == "NOT_FOUND":                        # a kernel that was seen cannot vanish: ask again later
+            _silent(memo, name, lines, f"chain {name}: Kaggle does not find {session['ref']}, which was {session['status']}")
+            return
+        if memo is not None:
+            memo[name] = False
+        if status not in ENDED:
+            session["status"] = status
+            session.setdefault("pushed_at", now)
+            return
+        if not _close(state, name, session, status, kaggle, out_dir, now, lines):
+            return
+    if c["halted"] or chain_done(chain, c["progress"]):
+        return
+    quota = kaggle.quota(chain["account"])
+    if quota is None:
+        lines.append(f"chain {name}: quota unknown ({chain['account']} did not answer)")
+        return
+    hours = segment_hours(quota)
+    if hours is None:
+        lines.append(f"chain {name}: waiting for quota ({chain['account']} has {quota:g} h left)")
+        return
+    jobs = session_jobs(chain, c["progress"], hours)
+    if not jobs:
+        return
+    number = len(c["sessions"]) + 1
+    ref = f"{chain['owner']}/{slug(name, number)}"
+    exists = kaggle.status(chain["account"], ref)        # a kernel the state does not know must not be pushed over
+    if exists == "UNKNOWN":
+        _silent(memo, name, lines, f"chain {name}: no answer about {ref}, nothing is pushed until Kaggle says it is free")
+        return
+    if memo is not None:
+        memo[name] = False
+    if exists != "NOT_FOUND":
+        _halt(c, [f"the kernel {ref} already exists on Kaggle ({exists}) and the state file does not know it: a wrong "
+                  f"--state path, or a second campaign"], lines, name)
+        return
+    pinned = state.setdefault("commit", _commit())
+    differs = changed(pinned)
+    if differs:
+        _halt(c, [f"the training code changed since {pinned}, the commit this campaign runs ({', '.join(differs[:5])}): "
+                  f"go back to it, or set `commit` in the state to accept the new code"], lines, name)
+        return
+    wants_previous = any(f.startswith("@prev/") for j in jobs for f in j["flags"])
+    sources = [s["ref"] for s in c["sessions"] if any(v is not None for v in (s.get("epochs") or {}).values())]
+    session = dict(no=number, slug=slug(name, number), ref=ref, status="PUSHING", hours=hours,
+                   jobs=[j["name"] for j in jobs], job_list=jobs, quota_before=quota, quota_after=None, created_at=now,
+                   commit=_commit(), resume_kernel=sources[-1] if wants_previous and sources else None)
+    c["sessions"].append(session)
+    _push(state, name, session, kaggle, make, now, out_dir, save, lines)
+
+
+def step(state: dict, kaggle, make, now: float, out_dir, save=lambda: None, only=None, code_changed=code_changed,
+         memo=None) -> list[str]:
+    """One pass over the chains: poll a running session, read an ended one, push the next. Returns log lines.
+    An error in one chain is logged and does not stop the other; `memo` (a dict the caller keeps) silences repeats."""
     lines = []
-    for name, chain in CHAINS.items():
+    for name in CHAINS:
         if only and name != only:
             continue
-        c = state["chains"][name]
-        if c["halted"]:
-            continue
-        session = c["sessions"][-1] if c["sessions"] else None
-        if session and session["status"] != "DONE":
-            status = kaggle.status(chain["account"], session["ref"])
-            if status == "UNKNOWN":
-                continue                                 # no answer is not an answer
-            if session["status"] == "PUSHING" and status == "NOT_FOUND":
-                _push(state, name, session, kaggle, make, now, out_dir, save, lines)
-                continue
-            if status == "NOT_FOUND":
-                continue                                 # a kernel that was seen cannot vanish: ask again later
-            if status not in ENDED:
-                session["status"] = status
-                continue
-            if not _close(state, name, session, status, kaggle, out_dir, lines):
-                continue
-        if c["halted"] or chain_done(chain, c["progress"]):
-            continue
-        quota = kaggle.quota(chain["account"])
-        if quota is None:
-            lines.append(f"chain {name}: quota unknown ({chain['account']} did not answer)")
-            continue
-        hours = segment_hours(quota)
-        if hours is None:
-            lines.append(f"chain {name}: waiting for quota ({chain['account']} has {quota:g} h left)")
-            continue
-        jobs = session_jobs(chain, c["progress"], hours)
-        if not jobs:
-            continue
-        number = len(c["sessions"]) + 1
-        wants_previous = any(f.startswith("@prev/") for j in jobs for f in j["flags"])
-        session = dict(no=number, slug=slug(name, number), ref=f"{chain['owner']}/{slug(name, number)}", status="PUSHING",
-                       hours=hours, jobs=[j["name"] for j in jobs], job_list=jobs, quota_before=quota, quota_after=None,
-                       created_at=now, commit=_commit(),
-                       resume_kernel=c["sessions"][-1]["ref"] if wants_previous and c["sessions"] else None)
-        c["sessions"].append(session)
-        _push(state, name, session, kaggle, make, now, out_dir, save, lines)
+        try:
+            _chain_step(state, name, kaggle, make, now, out_dir, save, code_changed, memo, lines)
+        except (Exception, SystemExit) as e:             # not KeyboardInterrupt
+            lines.append(f"ERROR chain {name}: {type(e).__name__}: {e} (the pass goes on; this chain is tried again)")
     return lines
+
+
+class locked:
+    """Hold the campaign's lock (a file beside the state) for a `with` block; BlockingIOError when another holds it."""
+
+    def __init__(self, state_path):
+        self.path = Path(str(state_path) + ".lock")
+
+    def __enter__(self):
+        import fcntl
+
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.file = open(self.path, "w")
+        try:
+            fcntl.flock(self.file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            self.file.close()
+            raise
+        return self
+
+    def __exit__(self, *exc):
+        import fcntl
+
+        fcntl.flock(self.file, fcntl.LOCK_UN)
+        self.file.close()
+        return False
 
 
 def campaign_over(state: dict, only=None) -> bool:
@@ -469,7 +586,12 @@ def main(argv=None) -> int:
     ap.add_argument("--dry_run", action="store_true", help="print the next sessions' jobs; nothing is sent or saved")
     ap.add_argument("--interval", type=float, default=300.0, help="seconds between passes")
     ap.add_argument("--only", choices=sorted(CHAINS))
+    ap.add_argument("--new", action="store_true", help="start a campaign: create the state file (a missing file is an "
+                                                       "error without it)")
     a = ap.parse_args(argv)
+    a.state = a.state.resolve()
+    if not a.dry_run and not a.state.exists() and not a.new:
+        ap.error(f"no state file at {a.state}: a mistyped path? Pass --new to start a campaign there")
     state = load_state(a.state)
     if a.dry_run:
         for name, chain in CHAINS.items():
@@ -482,20 +604,30 @@ def main(argv=None) -> int:
             for job in session_jobs(chain, c["progress"], MAX_HOURS):
                 print(f"  {job['name']} gpus {job['gpus']}: {' '.join(job['flags'])}")
         return 0
-    out_dir, kaggle = a.state.parent, Kaggle()
-    while True:
-        lines = step(state, kaggle, make_kernel, time.time(), out_dir, save=lambda: save_state(a.state, state),
-                     only=a.only)
-        save_state(a.state, state)
-        stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
-        for line in lines:
-            print(stamp, line, flush=True)
-        if a.once or campaign_over(state, a.only):
-            if campaign_over(state, a.only):
-                print(stamp, "CAMPAIGN OVER:", {n: ("halted" if c["halted"] else "done") for n, c in state["chains"].items()
-                                                if not a.only or n == a.only}, flush=True)
-            return 0
-        time.sleep(a.interval)
+    out_dir, kaggle, memo = a.state.parent, Kaggle(), {}
+    try:
+        lock = locked(a.state)
+        lock.__enter__()
+    except BlockingIOError:
+        ap.error(f"another campaign process holds {a.state}: two would push the same sessions")
+    try:
+        print(time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), f"campaign on {a.state}", flush=True)
+        while True:
+            lines = step(state, kaggle, make_kernel, time.time(), out_dir, save=lambda: save_state(a.state, state),
+                         only=a.only, memo=memo)
+            save_state(a.state, state)
+            stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
+            for line in lines:
+                print(stamp, line, flush=True)
+            if a.once or campaign_over(state, a.only):
+                if campaign_over(state, a.only):
+                    print(stamp, "CAMPAIGN OVER:", {n: ("halted" if c["halted"] else "done")
+                                                    for n, c in state["chains"].items() if not a.only or n == a.only},
+                          flush=True)
+                return 0
+            time.sleep(a.interval)
+    finally:
+        lock.__exit__(None, None, None)
 
 
 if __name__ == "__main__":

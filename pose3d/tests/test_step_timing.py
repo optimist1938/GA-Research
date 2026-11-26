@@ -265,6 +265,12 @@ def test_a_measured_step_gets_the_batch_already_moved():
 TAGS = ("STARTUP", "STEP_TIMING", "EVAL_TIMING", "COMPILED", "EPOCH_TIMING", "EPOCH_METRICS")
 
 
+@pytest.fixture(autouse=True)
+def _outputs_in_tmp(tmp_path, monkeypatch):
+    """A run on this dataset saves its final weights and arrays (engine/highsym_eval.py): not into the repository."""
+    monkeypatch.setenv("POSE3D_OUT_DIR", str(tmp_path / "trainer_out"))
+
+
 def _run_trainer(root, *flags):
     main(["--path_to_datasets=/tmp", "--dataset", "pascal_highsym", f"--highsym_dir={root}", "--no-ddp",
           "--num_workers", "0", "--batch_size", "4", "--model", "dit_flow", "--encoder", "resnet50",
