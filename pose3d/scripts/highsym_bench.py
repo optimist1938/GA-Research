@@ -58,14 +58,16 @@ series
                       and no_syncbn (several GPUs only), no_compile, no_autocast (GPUs with native bf16 only: elsewhere
                       the backbone runs in full precision with --backbone_bf16 or without), freeze_unused (i2s and
                       wignerd only)
-  s2-layout-<model>   base (the recipe, ddp), base_r, solo (the recipe, solo), solo_r, and solo_alone: one process of
-                      solo alone on GPU 0 (its step against a process of solo shows what the processes cost each
-                      other; read by hand). Several GPUs only
-  s2-options-<model>  ref (the recipe in --layout), ref_r, and each option of --options (OPTIONS) on top of ref, each
-                      followed by its repeat <option>_r
+  s2-layout-<model>   base (the recipe, ddp), solo (the recipe, solo) and solo_alone (one process of solo alone on GPU 0:
+                      its step against a process of solo shows what the processes cost each other; read by hand), then
+                      the repeats base_r and solo_r. Several GPUs only
+  s2-options-<model>  ref (the recipe in --layout) and each option of --options (OPTIONS) on top of ref, in the order
+                      given, then the repeats ref_r and <option>_r in the same order
   synthetic           no trainer run, scripts/time_models.py alone (what --synthetic adds after a series)
 Every configuration of d1 and d2 runs in layout ddp; --layout and --options are for s2-options alone. In both stage-2
-series gatr_cos runs with --bench_eval none (no validation loss, no evaluation: only its training steps are timed).
+series gatr_cos runs with --bench_eval none (no validation loss, no evaluation: only its training steps are timed), and
+all the first runs come before all the repeats: a slow drift of the host over the series then shows in the spread of a
+run and its repeat, the noise of the acceptance rule, rather than as a gain.
 
 `compare_to` is the label a configuration's difference is read against: base, except no_compile of dit, i2s and
 wignerd on a GPU with native bf16, read against no_autocast. Dropping their --torch_compile also turns the backbone
@@ -192,20 +194,22 @@ def _d2(model: str, n_gpus: int, native_bf16: bool):
 
 
 def _s2_layout(model: str, n_gpus: int):
-    """(label, flags added, compare_to, repeat_of, layout, gpus) of series s2-layout-<model>."""
+    """(label, flags added, compare_to, repeat_of, layout, gpus) of series s2-layout-<model>, in the order they run:
+    the first runs, then the repeats."""
     if n_gpus < 2:
         raise ValueError(f"series s2-layout-{model} needs several GPUs, not {n_gpus}")
     every, each = [list(range(n_gpus))], [[k] for k in range(n_gpus)]
     yield "base", [], "base", None, "ddp", every
-    yield "base_r", [], "base", "base", "ddp", every
     yield "solo", SOLO, "base", None, "solo", each
-    yield "solo_r", SOLO, "base", "solo", "solo", each
     yield "solo_alone", SOLO, None, None, "solo", [[0]]          # read by hand against solo's processes
+    yield "base_r", [], "base", "base", "ddp", every
+    yield "solo_r", SOLO, "base", "solo", "solo", each
 
 
 def _s2_options(model: str, n_gpus: int, native_bf16: bool, layout: str, options: tuple):
-    """(label, flags added, compare_to, repeat_of, layout, gpus) of series s2-options-<model>; ValueError naming an
-    option that is unknown, given twice, does not apply here, or is read against an option not in `options`."""
+    """(label, flags added, compare_to, repeat_of, layout, gpus) of series s2-options-<model>, in the order they run:
+    ref and the options in the order given, then their repeats in the same order; ValueError naming an option that is
+    unknown, given twice, does not apply here, or is read against an option not in `options`."""
     if not options:
         raise ValueError(f"series s2-options-{model} needs options (of {', '.join(OPTIONS)})")
     for name in options:
@@ -221,10 +225,11 @@ def _s2_options(model: str, n_gpus: int, native_bf16: bool, layout: str, options
             raise ValueError(f"option {name!r} is read against {against!r}, which must be in the same list")
     gpus = [[k] for k in range(n_gpus)] if layout == "solo" else [list(range(n_gpus))]
     ref = SOLO if layout == "solo" else []
-    for label, change, compare_to in (("ref", ref, "ref"),
-                                      *((name, [*ref, *OPTIONS[name]["flags"]], OPTIONS[name]["compare_to"])
-                                        for name in options)):
+    first = [("ref", ref, "ref"), *((name, [*ref, *OPTIONS[name]["flags"]], OPTIONS[name]["compare_to"])
+                                    for name in options)]
+    for label, change, compare_to in first:
         yield label, change, compare_to, None, layout, gpus
+    for label, change, compare_to in first:
         yield f"{label}_r", change, compare_to, label, layout, gpus
 
 

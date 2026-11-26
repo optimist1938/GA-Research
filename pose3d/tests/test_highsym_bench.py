@@ -609,9 +609,10 @@ def _by_label(rows):
 
 
 def test_the_layout_series():
-    """base is stage 1's recipe under DDP; solo is one process a GPU, each with the recipe's global batch."""
+    """base is stage 1's recipe under DDP; solo is one process a GPU, each with the recipe's global batch. All first
+    runs, then all repeats: a drift of the host shows in the spread of a run and its repeat, as noise."""
     rows = configs("s2-layout-dit", 2, 150, 128, 3)
-    assert [c["label"] for c in rows] == ["base", "base_r", "solo", "solo_r", "solo_alone"]
+    assert [c["label"] for c in rows] == ["base", "solo", "solo_alone", "base_r", "solo_r"]
     by = _by_label(rows)
     assert {label: (c["layout"], c["gpus"]) for label, c in by.items()} == {
         "base": ("ddp", [[0, 1]]), "base_r": ("ddp", [[0, 1]]), "solo": ("solo", [[0], [1]]),
@@ -625,7 +626,8 @@ def test_the_layout_series():
         assert by[label]["flags"] == [*recipe_, "--num_gpus", "1"]
         cfg = parse_args(["--path_to_datasets=/tmp", *by[label]["flags"]])
         assert cfg.train.batch_size == 64 and cfg.distributed.num_gpus == 1
-    assert [c["gpus"] for c in configs("s2-layout-dit", 4, 150, 128, 3)][2:] == [[[0], [1], [2], [3]]] * 2 + [[[0]]]
+    four = _by_label(configs("s2-layout-dit", 4, 150, 128, 3))
+    assert [four[label]["gpus"] for label in ("solo", "solo_r", "solo_alone")] == [[[0], [1], [2], [3]]] * 2 + [[[0]]]
     with pytest.raises(ValueError, match="s2-layout-dit"):
         configs("s2-layout-dit", 1, 150, 128, 3)
 
@@ -633,8 +635,8 @@ def test_the_layout_series():
 def test_the_options_series():
     rows = configs("s2-options-i2s", 2, 150, 128, 3, native_bf16=False, layout="solo",
                    options=("fp16", "eager", "fp16_eager"))
-    assert [c["label"] for c in rows] == ["ref", "ref_r", "fp16", "fp16_r", "eager", "eager_r", "fp16_eager",
-                                          "fp16_eager_r"]
+    assert [c["label"] for c in rows] == ["ref", "fp16", "eager", "fp16_eager", "ref_r", "fp16_r", "eager_r",
+                                          "fp16_eager_r"]                   # the first runs, then the repeats
     by = _by_label(rows)
     assert {label: c["compare_to"] for label, c in by.items()} == {
         "ref": "ref", "ref_r": "ref", "fp16": "ref", "fp16_r": "ref", "eager": "ref", "eager_r": "ref",
@@ -649,10 +651,10 @@ def test_the_options_series():
     both = parse_args(["--path_to_datasets=/tmp", *by["fp16_eager"]["flags"]]).features
     assert both.backbone_fp16_fallback and both.autocast_only and both.torch_compile
     # Under DDP the reference is stage 1's recipe.
-    (ddp_ref, _, p2p, _) = configs("s2-options-dit", 4, 150, 128, 3, options=("nccl_p2p",))
+    (ddp_ref, p2p, _, _) = configs("s2-options-dit", 4, 150, 128, 3, options=("nccl_p2p",))
     assert ddp_ref["flags"] == configs("d2-dit", 4, 150, 128, 3)[0]["flags"] and ddp_ref["gpus"] == [[0, 1, 2, 3]]
     assert p2p["flags"] == [*ddp_ref["flags"], "--nccl_p2p"] and p2p["layout"] == "ddp"
-    assert configs("s2-options-gatr_cos", 1, 150, 128, 3, options=("preload_gpu",))[2]["flags"][-2:] == [
+    assert configs("s2-options-gatr_cos", 1, 150, 128, 3, options=("preload_gpu",))[1]["flags"][-2:] == [
         "--highsym_preload", "gpu"]
 
 
@@ -945,7 +947,7 @@ def test_dry_run_prints_one_line_a_process(tmp_path, monkeypatch, capsys):
                         "solo", "--options", "eager", "--dry_run"])
     lines = [line for line in capsys.readouterr().out.splitlines() if " -m pose3d " in line]
     assert len(lines) == 8 and all(line.startswith("CUDA_VISIBLE_DEVICES=") for line in lines)
-    assert [line.endswith("--num_gpus 1 --autocast_only") for line in lines] == [False] * 4 + [True] * 4
+    assert [line.endswith("--num_gpus 1 --autocast_only") for line in lines] == ([False] * 2 + [True] * 2) * 2
 
 
 @pytest.mark.parametrize("argv", [["--series", "s2-options-dit", "--options", "nccl_p2p", "--layout", "solo"],
@@ -1026,7 +1028,7 @@ def test_a_stage_2_series_ends_with_the_acceptance(tmp_path, monkeypatch, capsys
                         "base_r", "solo", "solo_r"])
     rows = json.loads((out / "bench.json").read_text())
     assert [(r["label"], r["layout"], r["procs"], r["img_s"], r["rc"]) for r in rows] == [
-        ("base", "ddp", 1, 80.0, 0), ("base_r", "ddp", 1, 80.0, 0), ("solo", "solo", 2, 128.0, 0),
+        ("base", "ddp", 1, 80.0, 0), ("solo", "solo", 2, 128.0, 0), ("base_r", "ddp", 1, 80.0, 0),
         ("solo_r", "solo", 2, 128.0, 0)]
     def seen(log):
         return [line for line in (out / log).read_text().splitlines() if line.startswith("visible=")]
@@ -1040,8 +1042,8 @@ def test_a_stage_2_series_ends_with_the_acceptance(tmp_path, monkeypatch, capsys
     assert "ACCEPT model=dit option=solo against=base gain=0.375 noise=0.000 verdict=accept" in printed
     assert sum(line.startswith("STEP_TIMING epoch=2 ") for line in printed) == 6       # every process's echoed
     bench = [line for line in printed if line.startswith("BENCH ")]                    # with the number judged
-    assert [line.split()[2] for line in bench] == ["label=base", "label=base_r", "label=solo", "label=solo_r"]
-    assert [line.rsplit(" ", 1)[1] for line in bench] == ["img_s=80.000"] * 2 + ["img_s=128.000"] * 2
+    assert [line.split()[2] for line in bench] == ["label=base", "label=solo", "label=base_r", "label=solo_r"]
+    assert [line.rsplit(" ", 1)[1] for line in bench] == ["img_s=80.000", "img_s=128.000"] * 2
 
 
 def test_stage_1_series_have_no_acceptance(tmp_path, monkeypatch, capsys, preloads):
