@@ -27,20 +27,31 @@ BatchNorm buffers, control_feature_rel = rel(one process, control) of the output
 use gloo, and SyncBatchNorm does not run there). The ranks' output goes to <out>/equal_solo_<model>_<run>.log.
 
 --check predict: the recipe (highsym_recipes.flags(model, "t4x2", n_epochs=1)) and the recipe plus the flags of
---option (highsym_bench.OPTIONS), the second with the weights of the first, predict the first N validation images
-(256 by default) in batches of 64, torch seeded the same before each predict (the flows draw one sample). One line a
-model:
+--option (highsym_bench.OPTIONS) predict the first N validation images (256 by default) in batches of 64, torch seeded
+the same before each predict (the flows draw one sample), in eval mode. The recipe's model is built first (seeded);
+every floating-point parameter tensor of it that is entirely zero is filled with seeded normal noise (std 0.02):
+fresh weights have such tensors, and DiT's zero read-out alone makes its predict return the seeded random start
+whatever the image. The option's model loads those weights. An option the check cannot see is refused (ValueError,
+before anything is built): one that does not apply to the model here (OPTIONS[...]["applies"]), or whose two
+configurations have the same backbone autocast on this device and the same compiled modules (preload_gpu, nccl_p2p,
+eager without --torch_compile). One line a model:
 
-    EQUAL check=predict model=i2s option=eager images=256 median_deg=.. max_deg=.. max_abs=.. ok=True
+    EQUAL check=predict model=i2s option=eager images=256 filled=.. image_dependent=.. feature_rel=.. median_deg=.. max_deg=.. max_abs=.. ok=True
 
-The degrees between the two predictions of an image (median, largest) and the largest difference of a rotation-matrix
-entry. ok: max_abs <= 1e-3 when neither model runs its backbone under autocast on this device, else median_deg <= 0.1.
+filled: the tensors filled. image_dependent: the recipe's predictions change (max abs > 1e-6) when the images of each
+batch are rolled by one position, the same seed before each predict; predictions that ignore the image prove nothing.
+feature_rel: the largest rel over the batches between the two models' `conditioning` (same seed before each; evidence
+for the reader, not part of ok). The degrees between the two predictions of an image (median, largest; inf for a
+non-finite prediction) and the largest difference of a rotation-matrix entry. ok: every prediction finite,
+image_dependent, and max_abs <= 1e-3 when neither model runs its backbone under autocast on this device, else
+median_deg <= 0.1.
 
 Both checks print their lines, rewrite <out>/equal.json (a list of dicts) after each model and exit with code 0
 (ranks that fail stop the script with the end of their log). --extra is the last option and takes the rest of the
 line: flags added to the recipe of both sides (the tests' --no-pretrained_backbone).
 """
 import argparse
+import math
 import os
 import subprocess
 import sys
@@ -53,8 +64,8 @@ from torch import nn
 REPO = Path(__file__).resolve().parents[1]                  # pose3d/: the ranks run from here
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO))
-from highsym_bench import OPTIONS, _save  # noqa: E402
-from highsym_recipes import flags  # noqa: E402
+from highsym_bench import OPTIONS, _save, native_bf16  # noqa: E402
+from highsym_recipes import CHOICE, flags  # noqa: E402
 from sym_recipes import MODELS  # noqa: E402
 
 from pose3d.config import parse_args  # noqa: E402
@@ -69,10 +80,13 @@ BATCH = 64                                                  # check predict: ima
 TOLERANCE = 1e-3                    # solo: feature_rel, grad_rel, buffer_rel at most this, control_feature_rel above
 MAX_ABS = 1e-3                      # predict without autocast: rotation-matrix entries
 MEDIAN_DEG = 0.1                    # predict under autocast
+FILL_STD = 0.02                     # predict: the noise put into the reference's parameters that are entirely zero
+IMAGE_DEPENDENT = 1e-6              # predict: image_dependent when rolling the batches moves a prediction more (max abs)
 FLOWS = ("clifford_flow", "dit_flow")                       # their predict draws samples
 LINE = {"solo": ("check", "model", "ranks", "images", "feature_rel", "grad_rel", "buffer_rel", "control_feature_rel",
                  "ok"),
-        "predict": ("check", "model", "option", "images", "median_deg", "max_deg", "max_abs", "ok")}
+        "predict": ("check", "model", "option", "images", "filled", "image_dependent", "feature_rel", "median_deg",
+                    "max_deg", "max_abs", "ok")}
 TAIL = 30                                                   # log lines in the error of failed ranks
 
 
@@ -224,11 +238,16 @@ def run_ranks(model: str, root, ranks: int, n: int, mode: str, sync: bool, extra
 
 def check_solo(model: str, root, out: Path, ranks: int, n: int, mode: str = "train", no_sync: bool = False,
                extra=()) -> dict:
-    """The row of check solo for `model` (the module's docstring)."""
+    """The row of check solo for `model` (the module's docstring). ValueError, before the ranks run, when one process
+    leaves no gradient or no BatchNorm running statistics to compare (grad_rel and buffer_rel would be 0)."""
     cfg = parse_args(solo_flags(model, root, extra))
     distributed.setup(cfg)                          # outside torchrun: only the device
     _full_fp32()
     w0, w, solo = one_process(cfg, n, mode)
+    if not solo["grads"]:
+        raise ValueError(f"{model}: no parameter has a gradient after backward in one process: nothing to compare")
+    if not solo["buffers"]:
+        raise ValueError(f"{model}: no BatchNorm running statistics: nothing to compare")
     _free_gpu()                                     # the ranks need GPU 0 too
     runs = {}
     with tempfile.TemporaryDirectory(prefix="highsym_equal_") as tmp:
@@ -286,9 +305,9 @@ def predict(cfg, model, img: torch.Tensor) -> torch.Tensor:
     return model.predict(img)
 
 
-def under_autocast(cfg, device) -> bool:
-    """Whether the model of `cfg` runs its backbone under autocast on `device` (for dit_flow, i2s_real and wignerd
-    the autocast flags count only with --torch_compile: pose3d.models._speed)."""
+def autocast_dtype(cfg, device):
+    """The autocast dtype of the backbone of the model of `cfg` on `device`, None for full precision (for dit_flow,
+    i2s_real and wignerd the autocast flags count only with --torch_compile: pose3d.models._speed)."""
     from pose3d.models import _speed
     from pose3d.models.clifford_flow import backbone_autocast_dtype
     if cfg.model.name == "clifford_flow":
@@ -296,7 +315,65 @@ def under_autocast(cfg, device) -> bool:
     else:
         speed = _speed(cfg)
         half = speed["backbone_bf16"], speed["backbone_fp16_fallback"]
-    return backbone_autocast_dtype(device, *half) is not None
+    return backbone_autocast_dtype(device, *half)
+
+
+def compiled(cfg) -> bool:
+    """Whether the model of `cfg` compiles modules: CliffordFlow its GATr (--gatr_compile), the others with
+    --torch_compile and without --autocast_only (pose3d.models._speed)."""
+    from pose3d.models import _speed
+    return cfg.flow.gatr_compile if cfg.model.name == "clifford_flow" else _speed(cfg)["compile"]
+
+
+def require_visible(model: str, option: str, cfgs: list, device) -> None:
+    """ValueError naming `option` and `model` when the option does not apply to the model on this machine
+    (OPTIONS[option]["applies"], in the recipe's layout) or leaves what the model computes unchanged on `device`: the
+    same backbone autocast and the same compiled modules in both configurations (preload_gpu and nccl_p2p act on the
+    loaders and the ranks only): such a check would print ok=True having compared nothing."""
+    where = (model, native_bf16(), CHOICE[ACCEL][model]["layout"], max(1, torch.cuda.device_count()))
+    if not OPTIONS[option]["applies"](*where):
+        raise ValueError(f"option {option!r} does not apply to {model} on this machine")
+    seen = [(autocast_dtype(cfg, device), compiled(cfg)) for cfg in cfgs]
+    if seen[0] == seen[1]:
+        raise ValueError(f"option {option!r} leaves the model of {model} unchanged on {device} (backbone autocast "
+                         f"{seen[0][0]}, compiled {seen[0][1]}): check predict cannot see it")
+
+
+def fill_zero_parameters(model) -> int:
+    """Fill every floating-point parameter tensor that is entirely zero with normal noise of standard deviation
+    FILL_STD (one generator seeded with SEED, the parameters in named_parameters() order); the number filled. Fresh
+    weights have such tensors, DiT's zero-initialised read-out among them: without the fill its velocity is 0 and
+    predict returns the seeded random start whatever the image."""
+    generator = torch.Generator(device="cpu").manual_seed(SEED)
+    filled = 0
+    with torch.no_grad():
+        for _, p in model.named_parameters():
+            if p.is_floating_point() and p.numel() and not p.any():
+                p.copy_(torch.randn(p.shape, generator=generator, dtype=p.dtype) * FILL_STD)
+                filled += 1
+    return filled
+
+
+def predictions(cfg, model, img: torch.Tensor, device, shift: int = 0) -> torch.Tensor:
+    """predict over `img` in batches of BATCH, torch seeded the same before each, on the CPU in float32; `shift`
+    rolls the images of each batch by that many positions."""
+    parts = []
+    for start in range(0, len(img), BATCH):
+        batch = img[start:start + BATCH].roll(shift, 0).to(device)
+        torch.manual_seed(SEED)
+        parts.append(predict(cfg, model, batch).float().cpu())
+    return torch.cat(parts)
+
+
+@torch.no_grad()
+def conditionings(cfg, model, img: torch.Tensor, device) -> list:
+    """`conditioning` of each batch of BATCH images, torch seeded the same before each, on the CPU."""
+    parts = []
+    for start in range(0, len(img), BATCH):
+        batch = img[start:start + BATCH].to(device)
+        torch.manual_seed(SEED)
+        parts.append(conditioning(cfg, model, batch).float().cpu())
+    return parts
 
 
 def _nearest_rotation(m: torch.Tensor) -> torch.Tensor:
@@ -307,43 +384,63 @@ def _nearest_rotation(m: torch.Tensor) -> torch.Tensor:
 
 
 def degrees(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    """The angle in degrees between the rotations of a and b (B, 3, 3). Both are made orthonormal in float64 first:
-    on float32 matrices the arccos inside the geodesic distance reads rounding as up to 0.07 degrees."""
+    """The angle in degrees between the rotations of a and b (B, 3, 3); inf where either matrix has a non-finite
+    entry. Both are made orthonormal in float64 first: on float32 matrices the arccos inside the geodesic distance
+    reads rounding as up to 0.07 degrees."""
     from pose3d.geometry.matrix import geodesic_distance
-    return torch.rad2deg(geodesic_distance(_nearest_rotation(a), _nearest_rotation(b)))
+    finite = torch.isfinite(a).all(-1).all(-1) & torch.isfinite(b).all(-1).all(-1)
+    out = torch.full(finite.shape, math.inf, dtype=torch.float64)
+    if finite.any():
+        out[finite] = torch.rad2deg(geodesic_distance(_nearest_rotation(a[finite]), _nearest_rotation(b[finite])))
+    return out
 
 
-def check_predict(model: str, option: str, root, n: int, extra=()) -> dict:
-    """The row of check predict for `model` and `option` (the module's docstring). The two models run one after the
-    other: each holds its own evaluation grid (4.3 GB at level 5 for i2s and wignerd)."""
+def predict_configs(model: str, option: str, root, extra=()):
+    """([the recipe's configuration, the option's], the device both are set to); ValueError for an option the check
+    cannot see (require_visible)."""
     recipe = [*_paths(root), *flags(model, ACCEL, n_epochs=1)]
     cfgs = [parse_args([*recipe, *extra]), parse_args([*recipe, *OPTIONS[option]["flags"], *extra])]
     for cfg in cfgs:
         distributed.setup(cfg)
     device = cfgs[0].device
+    require_visible(model, option, cfgs, device)
+    return cfgs, device
+
+
+def check_predict(model: str, option: str, root, n: int, extra=()) -> dict:
+    """The row of check predict for `model` and `option` (the module's docstring); ValueError for an option it cannot
+    see (require_visible), before anything is built. The two models run one after the other: each holds its own
+    evaluation grid (4.3 GB at level 5 for i2s and wignerd)."""
+    cfgs, device = predict_configs(model, option, root, extra)
     img = images(cfgs[0], "val", range(n))
-    torch.manual_seed(SEED)
-    weights, preds = None, []
+    weights, filled, rolled, preds, conds = None, 0, None, [], []
     for cfg in cfgs:
+        torch.manual_seed(SEED)
         net = build(cfg)
-        if weights is None:
+        if weights is None:                         # the reference: the recipe
+            filled = fill_zero_parameters(net)
             weights = {key: value.detach().clone() for key, value in net.state_dict().items()}
         else:
             net.load_state_dict(weights)
         net.to(device).eval()
-        parts = []
-        for start in range(0, n, BATCH):
-            torch.manual_seed(SEED)
-            parts.append(predict(cfg, net, img[start:start + BATCH].to(device)).float().cpu())
-        preds.append(torch.cat(parts))
+        conds.append(conditionings(cfg, net, img, device))
+        preds.append(predictions(cfg, net, img, device))
+        if rolled is None:                          # the vacuity guard, on the reference
+            rolled = predictions(cfg, net, img, device, shift=1)
         del net
         _free_gpu()
     deg = degrees(*preds)
-    autocast = any(under_autocast(cfg, device) for cfg in cfgs)
+    autocast = any(autocast_dtype(cfg, device) is not None for cfg in cfgs)
+    finite = all(bool(torch.isfinite(p).all()) for p in preds)
+    rels = [rel(a, b) for a, b in zip(*conds)]
     row = dict(check="predict", model=model, option=option, images=n, device=str(device), autocast=autocast,
+               finite=finite, filled=filled,
+               image_dependent=bool((preds[0] - rolled).abs().max() > IMAGE_DEPENDENT),
+               feature_rel=torch.tensor(rels, dtype=torch.float64).max().item(),
                median_deg=deg.median().item(), max_deg=deg.max().item(),
                max_abs=(preds[0] - preds[1]).abs().max().item())
-    row["ok"] = row["median_deg"] <= MEDIAN_DEG if autocast else row["max_abs"] <= MAX_ABS
+    agree = row["median_deg"] <= MEDIAN_DEG if autocast else row["max_abs"] <= MAX_ABS
+    row["ok"] = finite and row["image_dependent"] and agree
     return row
 
 
@@ -382,6 +479,12 @@ def main(argv=None):
         ap.error("--check, --models, --root and --out are needed")
     if a.check == "predict" and not a.option:
         ap.error("--check predict needs --option")
+    if a.check == "predict":                                # every model, before any is built
+        for model in a.models:
+            try:
+                predict_configs(model, a.option, a.root, a.extra)
+            except ValueError as e:
+                ap.error(str(e))
     n = a.images or IMAGES[a.check]
     ranks = a.ranks or max(2, torch.cuda.device_count())
     if a.check == "solo" and n % ranks:

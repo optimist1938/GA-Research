@@ -102,13 +102,131 @@ def test_solo_against_two_ranks_in_train_mode_without_sync(root, tmp_path):  # n
     assert not row["ok"]
 
 
+def test_the_degrees_of_a_non_finite_prediction_are_infinite():
+    a = torch.linalg.qr(torch.randn(3, 3, 3)).Q
+    a = a * torch.det(a)[:, None, None]                         # rotations
+    b = a.clone()
+    b[1, 0, 0] = float("nan")
+    deg = highsym_equal.degrees(a, b)
+    assert deg[1] == float("inf") and deg[0] <= 1e-6 and deg[2] <= 1e-6
+
+
+def test_the_parameters_that_are_entirely_zero_are_filled_the_same_way_every_time():
+    def net():
+        torch.manual_seed(1)
+        layers = torch.nn.Sequential(torch.nn.Linear(4, 3), torch.nn.Linear(3, 2))
+        torch.nn.init.zeros_(layers[1].weight)
+        torch.nn.init.zeros_(layers[1].bias)
+        return layers
+
+    a, b = net(), net()
+    first = a[0].weight.detach().clone()
+    assert highsym_equal.fill_zero_parameters(a) == 2 and highsym_equal.fill_zero_parameters(b) == 2
+    assert torch.equal(a[0].weight, first)                      # a tensor with a nonzero entry is kept
+    assert a[1].weight.abs().min() > 0 and a[1].bias.abs().min() > 0
+    assert torch.equal(a[1].weight, b[1].weight) and torch.equal(a[1].bias, b[1].bias)
+    assert 0.005 < a[1].weight.std() < 0.05
+
+
+@pytest.mark.parametrize("model, option, extra", [
+    ("gatr_cos", "eager", []),                                  # does not apply (CliffordFlow reads no --autocast_only)
+    ("dit", "preload_gpu", []),                                 # the loaders only
+    ("i2s", "nccl_p2p", []),                                    # the ranks' transport only
+    ("dit", "eager", ["--no-torch_compile"]),                   # without compile, --autocast_only changes nothing
+    pytest.param("wignerd", "fp16", [], marks=pytest.mark.skipif(           # fp16 autocast runs on CUDA only
+        torch.cuda.is_available(), reason="a CUDA GPU without native bf16 sees fp16")),
+])
+def test_an_option_the_check_cannot_see_is_refused_before_anything_is_built(monkeypatch, model, option, extra):
+    def build(cfg):
+        raise AssertionError("built")
+
+    monkeypatch.setattr(highsym_equal, "build", build)
+    with pytest.raises(ValueError, match=f"{option}.*{model}|{model}.*{option}"):
+        highsym_equal.check_predict(model, option, "/nonexistent", 8, [*NO_DOWNLOAD, *extra])
+
+
+def test_the_command_line_refuses_the_option_for_every_model_before_building_any(monkeypatch, tmp_path, capsys):
+    def build(cfg):
+        raise AssertionError("built")
+
+    monkeypatch.setattr(highsym_equal, "build", build)
+    with pytest.raises(SystemExit):
+        highsym_equal.main(["--check", "predict", "--models", "dit", "gatr_cos", "--option", "eager", "--root",
+                            "/nonexistent", "--out", str(tmp_path), "--extra", *NO_DOWNLOAD])
+    assert "'eager' does not apply to gatr_cos" in capsys.readouterr().err
+    assert not (tmp_path / "equal.json").exists()
+
+
+def test_an_option_the_check_sees_goes_on_to_build(monkeypatch):
+    """eager on dit: the recipe compiles, the option does not."""
+    def build(cfg):
+        raise AssertionError("built")
+
+    monkeypatch.setattr(highsym_equal, "images", lambda cfg, split, indices: torch.zeros(len(indices), 3, 224, 224))
+    monkeypatch.setattr(highsym_equal, "build", build)
+    with pytest.raises(AssertionError, match="built"):
+        highsym_equal.check_predict("dit", "eager", "/nonexistent", 8, NO_DOWNLOAD)
+
+
+@pytest.mark.parametrize("empty", ["grads", "buffers"])
+def test_a_solo_check_with_nothing_to_compare_raises(monkeypatch, tmp_path, empty):
+    solo = dict(y=torch.zeros(8, 2), grads={"w": torch.ones(2)}, buffers={"bn.running_mean": torch.ones(2)})
+    solo[empty] = {}
+    monkeypatch.setattr(highsym_equal, "_full_fp32", lambda: None)
+    monkeypatch.setattr(highsym_equal, "one_process", lambda cfg, n, mode: ({}, torch.zeros(8, 2), solo))
+
+    def run_ranks(*args, **kwargs):
+        raise AssertionError("the ranks ran")
+
+    monkeypatch.setattr(highsym_equal, "run_ranks", run_ranks)
+    with pytest.raises(ValueError, match="gradient" if empty == "grads" else "BatchNorm"):
+        highsym_equal.check_solo("dit", "/nonexistent", tmp_path, 2, 8, extra=NO_DOWNLOAD)
+
+
+PREDICT_LINE = (r"^EQUAL check=predict model={} option=eager images=8 filled=\d+ image_dependent=(True|False) "
+                r"feature_rel=\S+ median_deg=\S+ max_deg=\S+ max_abs=\S+ ok=(True|False)$")
+SMALL_GRID = ["--i2s_eval_rec_level", "1"]
+
+
 @needs_open3d
 @pytest.mark.parametrize("model", ["dit", "i2s"])
-def test_predict_with_an_option_that_changes_nothing(root, tmp_path, model):  # noqa: F811
-    """Without --torch_compile, --autocast_only (eager) builds the same model: the same predictions."""
+def test_predict_against_the_eager_option(root, tmp_path, model):  # noqa: F811
+    """The recipe (compiled) against eager, its weights' zero tensors filled: the predictions depend on the image
+    and agree."""
     stdout, [row] = _run(root, tmp_path, "predict", "--models", model, "--option", "eager", "--images", "8",
-                         extra=["--no-torch_compile", "--i2s_eval_rec_level", "1"])
-    assert re.search(rf"^EQUAL check=predict model={model} option=eager images=8 median_deg=\S+ max_deg=\S+ "
-                     r"max_abs=\S+ ok=True$", stdout, re.M), stdout
+                         extra=SMALL_GRID)
+    assert re.search(PREDICT_LINE.format(model), stdout, re.M), stdout
     assert (row["check"], row["model"], row["option"], row["images"]) == ("predict", model, "eager", 8)
-    assert row["max_abs"] == 0.0 and row["max_deg"] <= 1e-6 and not row["autocast"] and row["ok"]
+    assert row["filled"] >= 1 and row["image_dependent"] and row["finite"] and row["ok"]
+    assert row["autocast"] and row["feature_rel"] < 0.02         # both backbones in bf16 on the CPU, the same weights
+
+
+@pytest.fixture
+def no_compile(monkeypatch):
+    """torch.compile as a no-op: the flags still differ, the in-process checks do not wait for inductor."""
+    import torch._dynamo
+    monkeypatch.setattr(torch._dynamo.config, "disable", True)
+
+
+@needs_open3d
+def test_without_the_fill_dit_predicts_the_same_whatever_the_image(root, monkeypatch, no_compile):  # noqa: F811
+    """DiT's read-out starts at zero: predict returns its seeded random start, which proves nothing."""
+    monkeypatch.setattr(highsym_equal, "fill_zero_parameters", lambda net: 0)
+    row = highsym_equal.check_predict("dit", "eager", root, 8, [*NO_DOWNLOAD, *SMALL_GRID])
+    assert row["filled"] == 0 and not row["image_dependent"] and row["max_abs"] == 0.0 and not row["ok"]
+
+
+@needs_open3d
+def test_a_nan_prediction_gives_ok_false(root, monkeypatch, no_compile):  # noqa: F811
+    real = highsym_equal.predict
+
+    def predict(cfg, net, img):
+        out = real(cfg, net, img)
+        if cfg.features.autocast_only:                          # the option's side
+            out[0, 0, 0] = float("nan")
+        return out
+
+    monkeypatch.setattr(highsym_equal, "predict", predict)
+    row = highsym_equal.check_predict("dit", "eager", root, 8, [*NO_DOWNLOAD, *SMALL_GRID])
+    assert not row["finite"] and not row["ok"] and row["max_deg"] == float("inf")
+    assert highsym_equal.line(row).endswith("ok=False")
