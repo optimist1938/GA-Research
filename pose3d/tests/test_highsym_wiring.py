@@ -15,6 +15,7 @@ def test_defaults_are_off():
     cfg = parse_args(["--path_to_datasets=/tmp"])
     assert cfg.run.dataset == "pascal" and not cfg.run.epoch_checkpoint
     assert (cfg.run.step_timing, cfg.run.bench_steps, cfg.run.bench_eval_images) == (0, 0, 0)
+    assert cfg.run.bench_eval == "all"
     assert cfg.data.highsym_dir is None and cfg.data.highsym_preload == "none" and not cfg.i2s.i2s_freeze_unused
     assert cfg.data.highsym_preload_dir is None
 

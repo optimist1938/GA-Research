@@ -262,7 +262,7 @@ def test_a_measured_step_gets_the_batch_already_moved():
     assert "to_gpu_ms" in timing.parse_line(timing.TIMER.report("STEP_TIMING", epoch=1))[1]   # Step moves nothing
 
 
-TAGS = ("STARTUP", "STEP_TIMING", "EVAL_TIMING", "COMPILED", "EPOCH_TIMING")
+TAGS = ("STARTUP", "STEP_TIMING", "EVAL_TIMING", "COMPILED", "EPOCH_TIMING", "EPOCH_METRICS")
 
 
 def _run_trainer(root, *flags):
@@ -284,7 +284,8 @@ def test_trainer_prints_one_line_per_epoch(capsys, monkeypatch, root):  # noqa: 
     assert all(text.endswith("\n") and text.count("\n") == 1 for text in written)
     assert [text[:-1] for text in written] == ours
     rows = [timing.parse_line(line) for line in ours]
-    assert all(rows) and not any("nan" in line for line in ours)
+    # EPOCH_METRICS prints nan for what an epoch did not measure; every other line is free of it.
+    assert all(rows) and not any("nan" in line for line in ours if not line.startswith("EPOCH_METRICS"))
     by_tag = {tag: [row for t, row in rows if t == tag] for tag in TAGS}
     assert len(by_tag["STEP_TIMING"]) == 3 and len(by_tag["STARTUP"]) == 1
     assert len(by_tag["COMPILED"]) >= 3
@@ -294,6 +295,9 @@ def test_trainer_prints_one_line_per_epoch(capsys, monkeypatch, root):  # noqa: 
     # Epochs 1 and 3 are evaluated (the first and the last; --eval_every 5): validation loss and the one-sample
     # evaluation. Epoch 2 is not: both are 0.
     assert [r["epoch"] for r in by_tag["EPOCH_TIMING"]] == [1, 2, 3]
+    assert [r["epoch"] for r in by_tag["EPOCH_METRICS"]] == [1, 2, 3]
+    assert all(list(r) == ["epoch", "train_loss", "val_loss", "mre"] for r in by_tag["EPOCH_METRICS"])
+    assert all("mem_mb" in r for r in by_tag["STEP_TIMING"])
     for r in by_tag["EPOCH_TIMING"]:
         assert list(r) == ["epoch", "train_s", "val_loss_s", "eval_s", "total_s"]
         evaluated = r["epoch"] != 2
@@ -332,3 +336,24 @@ def test_epoch_line_and_its_clock(monkeypatch):
         "EPOCH_TIMING", {"epoch": 3, "train_s": 5.0, "val_loss_s": 0.0, "eval_s": 0.0, "total_s": 7.5})
     timing.configure(0, CPU)
     assert timing.clock() == 0.0                                  # off: no clock is read (the iterator is spent)
+
+
+def test_metrics_line():
+    tag, fields = timing.parse_line(timing.metrics_line(2, 0.5, None, 12.25))
+    assert tag == "EPOCH_METRICS" and (fields["epoch"], fields["train_loss"], fields["mre"]) == (2.0, 0.5, 12.25)
+    assert fields["val_loss"] != fields["val_loss"]                       # nan
+    _, fields = timing.parse_line(timing.metrics_line(1, 0.5, 0.25, None))
+    assert fields["val_loss"] == 0.25 and fields["mre"] != fields["mre"]
+    assert "EPOCH_METRICS" in timing.TAGS
+
+
+def test_peak_mem_mb(monkeypatch):
+    assert timing.peak_mem_mb(CPU) == 0.0
+    monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda device: 3 * 2 ** 20)
+    assert timing.peak_mem_mb(GPU) == 3.0
+
+
+def test_metrics_lines_only_with_the_timer(capsys, monkeypatch, root):  # noqa: F811
+    monkeypatch.setenv("POSE3D_T0", str(time.time()))
+    _run_trainer(root)
+    assert "EPOCH_METRICS" not in capsys.readouterr().out

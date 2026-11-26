@@ -104,3 +104,28 @@ def test_sync_buffers_takes_non_contiguous_buffers(monkeypatch):
     distributed.sync_buffers(module)
     assert sent == [(3,), (3, 2)]
     assert torch.all(module.plain == 7) and torch.all(module.turned == 7) and module.turned.shape == (3, 2)
+
+
+@pytest.mark.parametrize("mode, expected", [("all", (2, 2, 1)), ("monitor", (2, 2, 0)), ("none", (0, 0, 0))])
+def test_bench_eval_limits_the_evaluations(monkeypatch, mode, expected):
+    cfg = _cfg("--bench_eval", mode, "--n_epochs", "2", "--no-ema", "--warmup_epochs", "0", "--no-ddp")
+    calls = {"val": 0, "mre": 0, "final": 0}
+
+    def count(name, value):
+        def fake(*args, **kwargs):
+            calls[name] += 1
+            return value
+        return fake
+
+    monkeypatch.setattr(trainer, "build_step", lambda model, criterion, cfg: None)
+    monkeypatch.setattr(trainer, "train_epoch", lambda *a, **k: 0.0)
+    monkeypatch.setattr(trainer, "validate_epoch", count("val", 0.0))
+    monkeypatch.setattr(trainer, "calculate_evaluation_metrics", count("mre", (np.array([1.0, 2.0]), None)))
+    monkeypatch.setattr(trainer, "final_evaluation", count("final", None))
+    monkeypatch.setattr(trainer, "log_viz", lambda *a, **k: None)
+    monkeypatch.setattr(trainer, "log_offline_sync", lambda *a, **k: None)
+    model = torch.nn.Linear(2, 2)
+    optimizer = build_optimizer(model, cfg)
+    returned = trainer.train(model, None, None, optimizer, build_scheduler(optimizer, cfg), None, None, cfg)
+    assert (calls["val"], calls["mre"], calls["final"]) == expected
+    assert returned is model

@@ -106,6 +106,10 @@ class RunConfig:
     step_timing: int = 0
     # End every training epoch after this many steps (short timing runs; the evaluations run as usual). 0: off.
     bench_steps: int = 0
+    # How much evaluation a (timing) run does. all: as always. monitor: the per-epoch evaluations run, the final
+    # evaluation and all that follows it (final_sym_evaluation, the final viz, the SYMSOL likelihood) are skipped
+    # and train returns the model. none: no evaluation on any epoch either.
+    bench_eval: Literal["all", "monitor", "none"] = "all"
     # --dataset pascal_highsym only (other datasets ignore it): keep the first this many validation images of each
     # variant (short timing runs). 0: the whole validation set.
     bench_eval_images: int = 0

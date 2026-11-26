@@ -17,6 +17,8 @@ word without `=`, so output glued on after the line, past a space, is ignored.
     COMPILED     the modules Module.compile() was applied to, and how many graphs dynamo has built
     EPOCH_TIMING once per epoch (rank 0): seconds of its training, its validation loss and its evaluation (0 when the
                  epoch is not evaluated) and of the whole epoch
+    EPOCH_METRICS once per epoch (rank 0): the training loss, the validation loss and the median rotation error of the
+                 epoch (nan when it was not measured)
 
 COMPILED's modules= does not prove compiled execution: it lists the modules whose _compiled_call_impl is set, and that
 attribute stays when dynamo hits its recompile limit and runs them eager. That nothing fell back to eager is concluded
@@ -50,7 +52,7 @@ from torch import nn
 from pose3d.engine.distributed import all_reduce_max, all_reduce_sum
 
 SKIP = 5                    # the first steps of an epoch (and the first batch of an evaluation) stay out of the medians
-TAGS = ("STARTUP", "STEP_TIMING", "EVAL_TIMING", "COMPILED", "EPOCH_TIMING")
+TAGS = ("STARTUP", "STEP_TIMING", "EVAL_TIMING", "COMPILED", "EPOCH_TIMING", "EPOCH_METRICS")
 STEP_PARTS = ("data", "to_gpu", "backbone", "head", "backward", "optim", "other")     # disjoint, they add up to wall
 EVAL_PARTS = ("data", "predict", "backbone", "field", "medoid", "net")                # predict holds the last four
 _ENCODERS = ("net.encoder", "adapter.backbone", "adapter.adapter.backbone")
@@ -274,6 +276,19 @@ def clock() -> float:
 def epoch_line(epoch: int, train_s: float, val_loss_s: float, eval_s: float, total_s: float) -> str:
     """EPOCH_TIMING epoch=.. train_s=.. val_loss_s=.. eval_s=.. total_s=.."""
     return _line("EPOCH_TIMING", epoch=epoch, train_s=train_s, val_loss_s=val_loss_s, eval_s=eval_s, total_s=total_s)
+
+
+def metrics_line(epoch: int, train_loss: float, val_loss, mre) -> str:
+    """EPOCH_METRICS epoch=.. train_loss=.. val_loss=.. mre=.. (nan for a loss or an error that was not measured)."""
+    nan = float("nan")
+    return _line("EPOCH_METRICS", epoch=epoch, train_loss=float(train_loss),
+                 val_loss=nan if val_loss is None else float(val_loss), mre=nan if mre is None else float(mre))
+
+
+def peak_mem_mb(device) -> float:
+    """The most memory tensors have held on `device` so far, in MiB (0 off a CUDA device)."""
+    device = torch.device(device)
+    return torch.cuda.max_memory_allocated(device) / 2 ** 20 if device.type == "cuda" else 0.0
 
 
 def _encoder(model):

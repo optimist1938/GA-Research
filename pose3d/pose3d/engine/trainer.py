@@ -19,7 +19,7 @@ from pose3d.datasets.symsol import SHAPE_SETS
 from pose3d.engine.likelihood import LOG_UNIFORM, symsol_log_likelihood
 from pose3d.engine.metrics import acc_at, calculate_evaluation_metrics, macro_metrics
 from pose3d.engine.sym_eval import final_sym_evaluation, out_dir, run_name
-from pose3d.engine.timing import TIMER, clock, compiled_line, emit, epoch_line, mark, section, startup_line
+from pose3d.engine.timing import TIMER, clock, compiled_line, emit, epoch_line, mark, metrics_line, peak_mem_mb, section, startup_line
 from pose3d.engine.tracking import log_offline_sync
 
 
@@ -258,13 +258,13 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
                                  first_epoch=i == start)
         train_s = clock() - epoch_start
         if TIMER.enabled:
-            line = TIMER.report("STEP_TIMING", epoch=i + 1)     # on every rank: data_max_ms is reduced over them
+            line = TIMER.report("STEP_TIMING", epoch=i + 1, mem_mb=peak_mem_mb(cfg.device))     # on every rank: data_max_ms is reduced over them
             if is_main():
                 emit(line)
         sync_buffers(model)   # rank 0's BatchNorm statistics, so every shard is scored alike
         if ema is not None:
             sync_buffers(ema)
-        evaluate = should_evaluate(i, n_epochs, cfg)   # TrainConfig.eval_every; True for every epoch by default
+        evaluate = should_evaluate(i, n_epochs, cfg) and cfg.run.bench_eval != "none"   # eval_every: every epoch by default
         val_loss, val_loss_s, eval_s = None, 0.0, 0.0
         if evaluate:
             started = clock()
@@ -332,6 +332,7 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
         longest_epoch = max(longest_epoch, time.time() - t0)
         if TIMER.enabled and is_main():
             emit(epoch_line(i + 1, train_s, val_loss_s, eval_s, clock() - epoch_start))
+            emit(metrics_line(i + 1, train_loss, val_loss, mre))
         if TIMER.enabled and i == start:
             mark("epoch1")
             if is_main():
@@ -350,6 +351,8 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
         if is_main():
             print(f"SEGMENT_DONE: epochs {start + 1}..{end} of {n_epochs}; continue with --resume_from", flush=True)
         return None
+    if cfg.run.bench_eval != "all":
+        return eval_model                           # a timing run: no final evaluation, nothing that follows it
     if cfg.data.pascal_sym and cfg.run.dataset == "pascal":
         # The symmetrised PASCAL3D+ study scores the whole held-out set, upright and rolled: far longer than an epoch
         # for the flows. The weights are saved first, so a session that dies here loses the evaluation only
