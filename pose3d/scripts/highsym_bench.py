@@ -22,26 +22,29 @@ processes a configuration is recorded the same way. The bench is a child subreap
 and waits for whatever that configuration left below it (on a timeout the whole tree of every process, torchrun's ranks
 included, and otherwise the ranks a dead torchrun agent orphaned), so the next one starts on free GPUs. It also owns
 the preload directories: a configuration's process gets POSE3D_PRELOAD_DIR=<base>/pose3d_highsym_bench_<bench pid>
-(process k of solo: that path + _p<k>; base: /dev/shm with 6 GB free, else the temporary directory), removed after the
-configuration; nothing else is removed. Each process starts with POSE3D_T0 set to the moment the bench starts it
-(train.main keeps it), so STARTUP counts its interpreter's start and imports too. After every configuration
-<out>/bench.json is rewritten (standard JSON: a measured nan or inf is null): one dict per configuration (label, model,
-compare_to, repeat_of, layout, procs (its number of processes), flags, workers, rc, wall_s, error, host, the fields of
-parse_log of process 0, per_proc, bench, img_s and mem_mb). `per_proc` holds the numbers of each process, `bench` their
+(process k of solo: that path + _p<k>, each its own copy of the preload; base: /dev/shm when it has 6 GB free for each
+process of the series' largest configuration, else the temporary directory), removed after the configuration;
+nothing else is removed. A killed process still running 30 s later (stuck in the kernel) is given up with rc null and
+its pid printed. Each process starts with POSE3D_T0 set to the moment the bench starts it (train.main keeps it), so
+STARTUP counts its interpreter's start and imports too. After every configuration <out>/bench.json is rewritten
+(standard JSON: a measured nan or inf is null): one dict per configuration (label, model, compare_to, repeat_of,
+layout, procs (its number of processes), flags, workers, rc, wall_s, error, host, the fields of parse_log of process
+0, per_proc, bench, img_s and mem_mb). `per_proc` holds the numbers of each process, `bench` their
 mean over the processes (null where none has one), the numbers of the line
 
     BENCH model=dit label=base step_ms=.. data_ms=.. to_gpu_ms=.. backbone_ms=.. head_ms=.. backward_ms=.. optim_ms=.. other_ms=.. mem_mb=.. eval_ms_per_img=.. final_ms_per_img=.. start_s=..
 
-printed after it. step_ms is plain_ms of the second epoch's STEP_TIMING (its unsynchronised steps), the parts and mem_mb
-(the peak GPU memory) are from that line; eval_ms_per_img is ms_per_img of the last one-sample evaluation,
-final_ms_per_img of the multi-sample one; start_s is STARTUP's first_step. Not measured: nan in the line, null in
-bench.json. `img_s` is the training images a second of the whole configuration: each process steps through its
---batch_size (the recipe's global batch) every step_ms, summed over the processes (null when one has no step_ms);
-`mem_mb` the largest over the processes. `rc` is the failed process's (the first nonzero one not stopped for another's
-failure), else 0; `wall_s` the longest process's; `error` the processes' errors (under solo each after proc=<k>:).
-`host` is the same on every entry: n_gpus, gpus (their names), n_cpus, torch (its version), native_bf16, and commit
-(POSE3D_COMMIT, which the kernel sets to the short commit of its code; null without it) and warm_s (the seconds `warm`
-took; null when it did not run or failed).
+printed after it (in the stage-2 series followed by img_s=.., the number the acceptance rule reads). step_ms is
+plain_ms of the second epoch's STEP_TIMING (its unsynchronised steps), the parts and mem_mb (the peak GPU memory) are
+from that line; eval_ms_per_img is ms_per_img of the last one-sample evaluation, final_ms_per_img of the multi-sample
+one; start_s is STARTUP's first_step. Not measured: nan in the line, null in bench.json. `img_s` is the training images
+a second of the whole configuration: each process steps through its --batch_size (the recipe's global batch) every
+step_ms, summed over the processes (null when one has no step_ms, or when the configuration failed: no throughput from
+a partial run); `mem_mb` the largest over the processes. `rc` is the failed process's (the first nonzero one not
+stopped for another's failure), else 0; `wall_s` the longest process's; `error` the processes' errors (under solo each
+after proc=<k>:). `host` is the same on every entry: n_gpus, gpus (their names), n_cpus, torch (its version),
+native_bf16, and commit (POSE3D_COMMIT, which the kernel sets to the short commit of its code; null without it) and
+warm_s (the seconds `warm` took; null when it did not run or failed).
 
 Before the first configuration of a series that runs the trainer, `main` reads <root>/images.bin and <root>/index.npy
 once (`warm`) and prints `WARM files=2 bytes=<n> seconds=<s>`: on a lazily fetched mount (/kaggle/input) the first
@@ -76,8 +79,9 @@ fp16_eager), base and ref against themselves, and solo_alone against nothing (nu
 After a stage-2 series the acceptance rule (spec, section 6) is applied to each label X read against another label C,
 with t = 1 / img_s: gain = 1 - mean(t_X, t_X_r) / mean(t_C, t_C_r), noise = the larger of |t_X - t_X_r| /
 mean(t_X, t_X_r) and the same for C; X is accepted when gain >= 5 % and gain > noise, else rejected, and not measured
-when one of the four runs is missing, failed or has no img_s. One line each, and <out>/accept.json (a list of
-{model, option, against, gain, noise, verdict, img_s: {X: [run, repeat], C: [run, repeat]}}):
+when one of the four runs is missing, failed or has no img_s. One line each (not measured spelt not_measured there:
+one word a value), and <out>/accept.json (a list of {model, option, against, gain, noise, verdict, img_s: {X: [run,
+repeat], C: [run, repeat]}}, verdict "accept", "reject" or "not measured"):
 
     ACCEPT model=dit option=solo against=base gain=0.214 noise=0.012 verdict=accept
 
@@ -433,16 +437,17 @@ def bench_jobs(config: dict, root, out: Path, extra, n_gpus: int, preload: str) 
     return group
 
 
-def preload_base() -> str:
-    """/dev/shm when it exists and has SHM_FREE free, else the temporary directory."""
-    if os.path.isdir(SHM) and shutil.disk_usage(SHM).free >= SHM_FREE:
+def preload_base(need: int = SHM_FREE) -> str:
+    """/dev/shm when it exists and has `need` bytes free, else the temporary directory."""
+    if os.path.isdir(SHM) and shutil.disk_usage(SHM).free >= need:
         return SHM
     return tempfile.gettempdir()
 
 
-def own_preload_dir() -> str:
-    """The bench's preload directory (--highsym_preload gpu writes 4.9 GB there on the real dataset)."""
-    return os.path.join(preload_base(), f"{PRELOAD}{os.getpid()}")
+def own_preload_dir(need: int = SHM_FREE) -> str:
+    """The bench's preload directory (--highsym_preload gpu writes 4.9 GB there on the real dataset, a copy a
+    process), in a base with `need` bytes free."""
+    return os.path.join(preload_base(need), f"{PRELOAD}{os.getpid()}")
 
 
 def remove_preload(path: str) -> None:
@@ -515,10 +520,11 @@ def _ended(pid: int) -> bool:
     return True
 
 
-def _stop(pids, wait: float = STOP_WAIT) -> list[int]:
-    """SIGKILL `pids` and wait up to `wait` seconds until each is gone or a zombie; the ones still running."""
+def _stop(pids, wait: float | None = None) -> list[int]:
+    """SIGKILL `pids` and wait up to `wait` seconds (STOP_WAIT) until each is gone or a zombie; the ones still
+    running."""
     _kill(pids)
-    deadline = time.monotonic() + wait
+    deadline = time.monotonic() + (STOP_WAIT if wait is None else wait)
     pending = [p for p in pids if not _ended(p)]
     while pending and time.monotonic() < deadline:
         time.sleep(0.2)
@@ -529,6 +535,18 @@ def _stop(pids, wait: float = STOP_WAIT) -> list[int]:
 def _echoed(line: str) -> bool:
     words = line.split(maxsplit=1)
     return bool(words) and words[0] in ECHOED or LIMIT_HIT in line
+
+
+def _wait_all(procs: list, wait: float) -> list:
+    """The rc of each of the (killed) `procs`, waiting `wait` seconds in all; None for one still running then (a
+    process in uninterruptible sleep, a stuck CUDA call say, does not die of SIGKILL until it wakes)."""
+    deadline, rcs = time.monotonic() + wait, []
+    for proc in procs:
+        try:
+            rcs.append(proc.wait(timeout=max(0.0, deadline - time.monotonic())))
+        except subprocess.TimeoutExpired:
+            rcs.append(None)
+    return rcs
 
 
 def _say(line: str) -> None:
@@ -560,12 +578,15 @@ def _follow(path, offset: int, stop: threading.Event) -> None:
 def run_group(jobs: list[dict], timeout: float, fail_fast: bool = True) -> list[tuple]:
     """Run the jobs (dict(cmd, env, log, what)) at once from REPO, each with its output in its log and its
     POSE3D_T0 the moment it is started (STARTUP counts from there), echoing their timing lines; (rc, error, wall_s,
-    the log's text) of each, in their order. rc is None when it did not start, error None when it ended with rc 0;
-    wall_s runs from its start to its end. After `timeout` seconds every process still running is killed with its
-    whole tree (error `timeout after <timeout> s`). With `fail_fast`, once one fails (a nonzero rc, or it did not
-    start) the others are killed with their trees (error `stopped: <its what> failed`); without, they run to their
-    end. Afterwards whatever the group left below the bench is killed and waited for (BENCH_LEFTOVER <the jobs'
-    whats> killed=<n>)."""
+    the log's text) of each, in their order. rc is None when it did not start (or was given up, below), error None
+    when it ended with rc 0; wall_s runs from its start to its end. After `timeout` seconds every process still
+    running is killed with its whole tree (error `timeout after <timeout> s`). With `fail_fast`, once one fails (a
+    nonzero rc, or it did not start) the others are killed with their trees (error `stopped: <its what> failed`);
+    without, they run to their end. A killed process still running STOP_WAIT seconds later is given up: rc None,
+    its error says so, its pid is printed (BENCH_LEFTOVER <the jobs' whats> still running after ..). Afterwards
+    whatever the group left below the bench is killed and waited for (BENCH_LEFTOVER <the jobs' whats> killed=<n>).
+    An error of the bench itself while the group starts or runs (a later Popen failing, say) kills everything the
+    group started, then is raised."""
     start = time.monotonic()
     before = set(_tree(os.getpid()))
     n = len(jobs)
@@ -576,46 +597,55 @@ def run_group(jobs: list[dict], timeout: float, fail_fast: bool = True) -> list[
         for f, job in zip(files, jobs):
             f.write(" ".join(job["cmd"]) + "\n")
             f.flush()
-        for i, (f, job) in enumerate(zip(files, jobs)):
-            starts[i] = time.monotonic()
-            try:
-                procs[i] = subprocess.Popen(job["cmd"], stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                            env={**job["env"], "POSE3D_T0": str(time.time())}, cwd=REPO,
-                                            start_new_session=True)
-            except OSError as e:
-                reasons[i], ends[i] = f"{type(e).__name__}: {e}", time.monotonic()
-                continue
-            echoes.append(threading.Thread(target=_follow, args=(job["log"], f.tell(), stop), daemon=True))
-            echoes[-1].start()
-        failed = next((i for i in range(n) if procs[i] is None), None)
-        running = [i for i in range(n) if procs[i] is not None]
-        while running:
-            for i in running:
-                rcs[i] = procs[i].poll()
-                if rcs[i] is not None:
-                    ends[i] = time.monotonic()
-                    if rcs[i] != 0 and failed is None:
-                        failed = i
-            running = [i for i in running if rcs[i] is None]
-            if not running:
+        try:
+            for i, (f, job) in enumerate(zip(files, jobs)):
+                starts[i] = time.monotonic()
+                try:
+                    procs[i] = subprocess.Popen(job["cmd"], stdout=f, stderr=subprocess.STDOUT,
+                                                stdin=subprocess.DEVNULL, cwd=REPO, start_new_session=True,
+                                                env={**job["env"], "POSE3D_T0": str(time.time())})
+                except OSError as e:
+                    reasons[i], ends[i] = f"{type(e).__name__}: {e}", time.monotonic()
+                    continue
+                echoes.append(threading.Thread(target=_follow, args=(job["log"], f.tell(), stop), daemon=True))
+                echoes[-1].start()
+            failed = next((i for i in range(n) if procs[i] is None), None)
+            running = [i for i in range(n) if procs[i] is not None]
+            while running:
+                for i in running:
+                    rcs[i] = procs[i].poll()
+                    if rcs[i] is not None:
+                        ends[i] = time.monotonic()
+                        if rcs[i] != 0 and failed is None:
+                            failed = i
+                running = [i for i in running if rcs[i] is None]
+                if not running:
+                    break
+                if fail_fast and failed is not None:
+                    reason = f"{STOPPED}{jobs[failed]['what']} failed"
+                    victims = [p for i in running for p in _tree(procs[i].pid)]     # torchrun's ranks are in it
+                elif time.monotonic() - start >= timeout:
+                    reason = f"timeout after {timeout:g} s"
+                    victims = _below_bench(before)                                  # every tree
+                else:
+                    time.sleep(POLL)
+                    continue
+                _kill(victims)
+                killed += victims
+                for i, rc in zip(running, _wait_all([procs[i] for i in running], STOP_WAIT)):
+                    rcs[i], ends[i] = rc, time.monotonic()
+                    reasons[i] = reason if rc is not None else f"{reason}; still running {STOP_WAIT:g} s after SIGKILL"
                 break
-            if fail_fast and failed is not None:
-                reason = f"{STOPPED}{jobs[failed]['what']} failed"
-                victims = [p for i in running for p in _tree(procs[i].pid)]     # torchrun's ranks are in its tree
-            elif time.monotonic() - start >= timeout:
-                reason = f"timeout after {timeout:g} s"
-                victims = _below_bench(before)                                  # every tree
-            else:
-                time.sleep(POLL)
-                continue
+        except BaseException:           # a later start failed, say: what started must not outlive the snapshot `before`
+            victims = _below_bench(before)
             _kill(victims)
-            killed += victims
-            for i in running:
-                rcs[i], ends[i], reasons[i] = procs[i].wait(), time.monotonic(), reason
-            break
-        stop.set()
-        for echo in echoes:
-            echo.join()
+            _wait_all([proc for proc in procs if proc is not None], STOP_WAIT)
+            _stop(victims)
+            raise
+        finally:
+            stop.set()
+            for echo in echoes:
+                echo.join()
     # Still running below the bench (zombies are reaped here, not reported): e.g. the ranks of an agent that died.
     what = ", ".join(job["what"] for job in jobs)
     left = [p for p in _below_bench(before) if p not in killed and not _ended(p)]
@@ -671,8 +701,10 @@ def _flag(flags: list[str], name: str):
 
 
 def run_series(configs_: list[dict], root, out: Path, extra, timeout: float, n_gpus: int, rows: list,
-               host_: dict) -> None:
-    preload = own_preload_dir()
+               host_: dict, show_img_s: bool = False) -> None:
+    """Run each configuration, appending its row to `rows` and rewriting bench.json after it. The preload base must
+    hold a copy for every process of the largest group. `show_img_s`: end the BENCH line with img_s (stage 2)."""
+    preload = own_preload_dir(SHM_FREE * max((len(processes(c)) for c in configs_), default=1))
     for c in configs_:
         what = f"model={c['model']} label={c['label']}"
         flags = [*c["flags"], *extra]
@@ -692,10 +724,11 @@ def run_series(configs_: list[dict], root, out: Path, extra, timeout: float, n_g
             parsed = parse_log(results[0][3])
             row.update(parsed)
             per_proc = [summary(parsed), *(summary(parse_log(text)) for _, _, _, text in results[1:])]
-            row.update(bench=mean_numbers(per_proc), per_proc=per_proc,
-                       img_s=img_s(per_proc, int(_flag(flags, "--batch_size") or BATCH)),
+            throughput = img_s(per_proc, int(_flag(flags, "--batch_size") or BATCH)) if row["rc"] == 0 else None
+            row.update(bench=mean_numbers(per_proc), per_proc=per_proc, img_s=throughput,
                        mem_mb=max((p["mem_mb"] for p in per_proc if p["mem_mb"] is not None), default=None))
-            print(bench_line(c["model"], c["label"], row["bench"]), flush=True)
+            shown = {**row["bench"], "img_s": throughput} if show_img_s else row["bench"]
+            print(bench_line(c["model"], c["label"], shown), flush=True)
         except Exception:                       # the bench's own error: recorded like a failure, the series goes on
             last = traceback.format_exc().strip().splitlines()[-1]
             row["error"] = (row["error"] + "\n" if row["error"] else "") + f"bench error: {last}"
@@ -754,7 +787,8 @@ def acceptance(rows: list[dict]) -> list[dict]:
 
 def accept_line(verdict: dict) -> str:
     return (f"ACCEPT model={verdict['model']} option={verdict['option']} against={verdict['against']} "
-            f"gain={_shown(verdict['gain'])} noise={_shown(verdict['noise'])} verdict={verdict['verdict']}")
+            f"gain={_shown(verdict['gain'])} noise={_shown(verdict['noise'])} "
+            f"verdict={verdict['verdict'].replace(' ', '_')}")           # one word a value: not_measured
 
 
 def report_acceptance(rows: list[dict], out: Path) -> None:
@@ -900,7 +934,7 @@ def main(argv=None):
     subreaper = _become_subreaper()
     try:
         rows = []
-        run_series(todo, a.root, a.out, a.extra, a.timeout, n_gpus, rows, facts)
+        run_series(todo, a.root, a.out, a.extra, a.timeout, n_gpus, rows, facts, show_img_s=a.series.startswith("s2-"))
         if a.series.startswith("s2-"):
             report_acceptance(rows, a.out)
         if synthetic:

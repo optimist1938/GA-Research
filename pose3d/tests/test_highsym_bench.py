@@ -286,7 +286,7 @@ def preloads(tmp_path, monkeypatch):
     (base / "pose3d_highsym_123").mkdir(parents=True)
     (base / "pose3d_highsym_123" / "train.u8.npy").write_bytes(b"x")
     (base / "other").mkdir()
-    monkeypatch.setattr(highsym_bench, "preload_base", lambda: str(base))
+    monkeypatch.setattr(highsym_bench, "preload_base", lambda need=highsym_bench.SHM_FREE: str(base))
     return base
 
 
@@ -762,6 +762,18 @@ def test_a_group_starts_its_processes_at_once(tmp_path, capsys):
     assert sorted(line.split()[1] for line in printed if line.startswith("STARTUP ")) == ["rank_main=0", "rank_main=1"]
 
 
+def _hang(pid_file):
+    """A process that starts a grandchild in a session of its own (as torchrun its ranks), writes its pid to
+    `pid_file` and sleeps."""
+    return _python(f"""\
+        import os, subprocess, sys, time
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True)
+        open({str(pid_file)!r} + ".tmp", "w").write(str(child.pid))
+        os.replace({str(pid_file)!r} + ".tmp", {str(pid_file)!r})
+        time.sleep(60)
+        """)
+
+
 def test_with_fail_fast_one_failure_stops_the_others_with_their_trees(tmp_path):
     pid_file = tmp_path / "grandchild.pid"
     fail = f"""\
@@ -771,15 +783,8 @@ def test_with_fail_fast_one_failure_stops_the_others_with_their_trees(tmp_path):
         print("RuntimeError: CUDA out of memory", flush=True)
         sys.exit(3)
         """
-    hang = f"""\
-        import os, subprocess, sys, time
-        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True)
-        open({str(pid_file)!r} + ".tmp", "w").write(str(child.pid))
-        os.replace({str(pid_file)!r} + ".tmp", {str(pid_file)!r})
-        time.sleep(60)
-        """
     start = time.monotonic()
-    (failed, stopped) = highsym_bench.run_group(_jobs(tmp_path, _python(fail), _python(hang)), 100, fail_fast=True)
+    (failed, stopped) = highsym_bench.run_group(_jobs(tmp_path, _python(fail), _hang(pid_file)), 100, fail_fast=True)
     assert time.monotonic() - start < 20
     assert failed[0] == 3 and failed[1].startswith("exit code 3; last lines:") and "CUDA out of memory" in failed[1]
     assert stopped[0] != 0 and stopped[1].startswith("stopped: job=0 failed")
@@ -805,6 +810,40 @@ def test_the_timeout_of_a_group_ends_every_process(tmp_path):
     rows = highsym_bench.run_group(_jobs(tmp_path, *[_python("import time; time.sleep(60)")] * 2), 2)
     assert time.monotonic() - start < 20
     assert all(rc != 0 and error.startswith("timeout after 2 s") for rc, error, _, _ in rows)
+
+
+def test_an_error_while_a_group_starts_kills_what_it_started(tmp_path, monkeypatch):
+    """The next configuration's snapshot of the processes below the bench would hold them: they would never go."""
+    pid_file, real, started = tmp_path / "grandchild.pid", subprocess.Popen, []
+
+    def popen(*args, **kwargs):
+        if started:                                     # the second start fails once the first has its grandchild
+            deadline = time.time() + 20
+            while not pid_file.exists() and time.time() < deadline:
+                time.sleep(0.05)
+            raise subprocess.SubprocessError("cannot start")
+        started.append(real(*args, **kwargs))
+        return started[-1]
+
+    monkeypatch.setattr(highsym_bench.subprocess, "Popen", popen)
+    with pytest.raises(subprocess.SubprocessError, match="cannot start"):
+        highsym_bench.run_group(_jobs(tmp_path, _hang(pid_file), _python("pass")), 100)
+    assert _state(started[0].pid) in ("gone", "Z") and _state(int(pid_file.read_text())) in ("gone", "Z")
+
+
+def test_a_process_that_outlives_its_kill_does_not_hang_the_group(tmp_path, monkeypatch, capsys):
+    """A process in uninterruptible sleep (a stuck CUDA call) does not die of SIGKILL: given up after STOP_WAIT."""
+    real_kill, sent = highsym_bench._kill, []
+    monkeypatch.setattr(highsym_bench, "_kill", sent.extend)                    # SIGKILL that kills nothing
+    monkeypatch.setattr(highsym_bench, "STOP_WAIT", 0.5)
+    start = time.monotonic()
+    ((rc, error, _, _),) = highsym_bench.run_group(_jobs(tmp_path, _python("import time; time.sleep(60)")), 1)
+    assert time.monotonic() - start < 15
+    assert rc is None and error.startswith("timeout after 1 s; still running 0.5 s after SIGKILL; last lines:")
+    printed = capsys.readouterr().out
+    assert f"BENCH_LEFTOVER job=0 still running after 0.5 s: pids={sent[0]}" in printed
+    monkeypatch.setattr(highsym_bench, "_kill", real_kill)
+    assert highsym_bench._stop(sorted(set(sent))) == []                         # the test's own clean-up
 
 
 def _recording_group(calls, step_ms=(800.0, 640.0), results=None):
@@ -861,16 +900,33 @@ def test_the_row_of_a_group(tmp_path, monkeypatch, preloads):
     assert solo["epochs"] == [{"epoch": 2.0, "mem_mb": 1000.0, "steps": 150.0, "plain_ms": 800.0}]   # process 0's
 
 
+def test_the_preload_base_holds_a_copy_for_every_process_of_a_group(tmp_path, monkeypatch):
+    """--highsym_preload gpu writes one copy (4.9 GB) a process: /dev/shm only with room for the largest group's."""
+    shm, tmp = tmp_path / "shm", tmp_path / "tmp"
+    shm.mkdir(), tmp.mkdir()
+    monkeypatch.setattr(highsym_bench, "SHM", str(shm))
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp))
+    monkeypatch.setattr(highsym_bench.shutil, "disk_usage", lambda path: SimpleNamespace(free=10 * 2**30))
+    assert highsym_bench.preload_base() == str(shm) and highsym_bench.preload_base(12 * 2**30) == str(tmp)
+    for labels, base in ((("base",), shm), (("base", "solo"), tmp)):            # 6 GB for one process, 12 for two
+        calls, _ = _series(tmp_path, monkeypatch, labels)
+        assert {os.path.dirname(j["env"]["POSE3D_PRELOAD_DIR"]) for c in calls for j in c["jobs"]} == {str(base)}
+    assert not any(shm.iterdir()) and not any(tmp.iterdir())                  # each removed after its configuration
+
+
 def test_a_group_without_a_step_time_has_no_throughput(tmp_path, monkeypatch, preloads):
     _, (solo,) = _series(tmp_path, monkeypatch, ("solo",), step_ms=(800.0, None))
     assert solo["img_s"] is None and solo["bench"]["step_ms"] == 800.0
 
 
 def test_the_row_of_a_failed_group_names_the_process(tmp_path, monkeypatch, capsys, preloads):
-    results = [(-9, "stopped: model=dit label=solo proc=1 failed; last lines:\nepoch 1", 5.0, "epoch 1\n"),
-               (1, "exit code 1; last lines:\ntorch.OutOfMemoryError: CUDA out of memory", 4.0, "x\n")]
+    """Its rc is the failed process's; it has no img_s even where the logs hold step times (a partial run's)."""
+    timed = "STEP_TIMING epoch=2 mem_mb=900.0 steps=150 plain_ms=800.0\n"
+    results = [(-9, "stopped: model=dit label=solo proc=1 failed; last lines:\nepoch 1", 5.0, timed),
+               (1, "exit code 1; last lines:\ntorch.OutOfMemoryError: CUDA out of memory", 4.0, timed)]
     _, (solo,) = _series(tmp_path, monkeypatch, ("solo",), results=results)
     assert solo["rc"] == 1 and solo["wall_s"] == 5.0 and solo["img_s"] is None
+    assert [p["step_ms"] for p in solo["per_proc"]] == [800.0, 800.0] and solo["mem_mb"] == 900.0
     assert "proc=1 failed" in solo["error"] and "CUDA out of memory" in solo["error"]
     printed = capsys.readouterr().out
     assert "BENCH_FAILED model=dit label=solo rc=1: " in printed
@@ -933,6 +989,9 @@ def test_acceptance_needs_both_runs_of_both_sides():
             (got,) = highsym_bench.acceptance(rows)
             assert (got["option"], got["against"], got["verdict"]) == ("fp16", "ref", "not measured"), label
             assert got["gain"] is None and got["noise"] is None
+    # The line keeps one word a value.
+    assert highsym_bench.accept_line(got) == (
+        "ACCEPT model=dit option=fp16 against=ref gain=nan noise=nan verdict=not_measured")
 
 
 def test_acceptance_reads_each_option_against_its_own_reference():
@@ -980,6 +1039,9 @@ def test_a_stage_2_series_ends_with_the_acceptance(tmp_path, monkeypatch, capsys
     printed = capsys.readouterr().out.splitlines()
     assert "ACCEPT model=dit option=solo against=base gain=0.375 noise=0.000 verdict=accept" in printed
     assert sum(line.startswith("STEP_TIMING epoch=2 ") for line in printed) == 6       # every process's echoed
+    bench = [line for line in printed if line.startswith("BENCH ")]                    # with the number judged
+    assert [line.split()[2] for line in bench] == ["label=base", "label=base_r", "label=solo", "label=solo_r"]
+    assert [line.rsplit(" ", 1)[1] for line in bench] == ["img_s=80.000"] * 2 + ["img_s=128.000"] * 2
 
 
 def test_stage_1_series_have_no_acceptance(tmp_path, monkeypatch, capsys, preloads):
@@ -988,7 +1050,10 @@ def test_stage_1_series_have_no_acceptance(tmp_path, monkeypatch, capsys, preloa
     highsym_bench.main(["--series", "d2-dit", "--root", str(tmp_path), "--out", str(out), "--only", "base"])
     (row,) = json.loads((out / "bench.json").read_text())
     assert (row["layout"], row["procs"], row["img_s"], row["mem_mb"]) == ("ddp", 1, 80.0, 900.0)
-    assert not (out / "accept.json").exists() and "ACCEPT " not in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert not (out / "accept.json").exists() and "ACCEPT " not in printed
+    (bench,) = [line for line in printed.splitlines() if line.startswith("BENCH ")]      # stage 1's line as it was
+    assert bench.endswith(" start_s=nan") and "img_s" not in bench
 
 
 @pytest.mark.parametrize("kind,accel", [("canary", "t4x2"), ("canary", "rtx"), ("bench", "t4x2"), ("bench", "l4x4")])
