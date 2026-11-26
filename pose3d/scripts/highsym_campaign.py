@@ -156,7 +156,7 @@ def read_job(row: dict, log: str) -> dict:
                 finished="\nHS_FINAL variant=all " in "\n" + log, segment_done="\nSEGMENT_DONE:" in "\n" + log,
                 resumed_at=int(resumed.group(1)) if resumed else None,
                 epoch_s=statistics.median(times) if times else None,
-                min_grad_scale=min(scales) if scales else None)
+                grad_scales=scales, min_grad_scale=min(scales) if scales else None)
 
 
 def judge(jobs: list[dict], before: dict, session_no: int) -> tuple[list[str], list[str]]:
@@ -197,9 +197,19 @@ def judge(jobs: list[dict], before: dict, session_no: int) -> tuple[list[str], l
             if abs(off) > EPOCH_TOLERANCE:
                 reasons.append(f"{name}: an epoch takes {job['epoch_s']:.0f} s, the forecast is {forecast} s "
                                f"({off:+.0%})")
-        if job["model"] == "gatr_cos" and job["min_grad_scale"] is not None and job["min_grad_scale"] < MIN_GRAD_SCALE:
-            reasons.append(f"{name}: the GradScaler's scale fell to {job['min_grad_scale']:g} "
-                           f"(below {MIN_GRAD_SCALE}: fp16 skips many steps)")
+        if job["model"] == "gatr_cos":
+            # One GRAD_SCALE line per epoch. The first epoch of the run is set aside (a warning): fp16 skips steps at
+            # the very start of training (3 of the first 20 in the check kernel of 2026-11-26), which says nothing
+            # about the hundred epochs after it.
+            scales = list(job.get("grad_scales") or [])
+            if not done and scales:
+                if scales[0] < MIN_GRAD_SCALE:
+                    warnings.append(f"{name}: the GradScaler's scale was {scales[0]:g} after the first epoch of the run "
+                                    f"(below {MIN_GRAD_SCALE}; the first epoch is not judged)")
+                scales = scales[1:]
+            if scales and min(scales) < MIN_GRAD_SCALE:
+                reasons.append(f"{name}: the GradScaler's scale fell to {min(scales):g} "
+                               f"(below {MIN_GRAD_SCALE}: fp16 skips many steps)")
     return reasons, warnings
 
 

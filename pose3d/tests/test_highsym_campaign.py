@@ -139,6 +139,7 @@ def test_read_job_parses_a_real_log_excerpt():
     assert job["name"] == GATR and job["model"] == "gatr_cos" and job["rc"] == 0
     assert job["epochs_done"] == 13 and job["resumed_at"] == 11 and job["segment_done"] and not job["finished"]
     assert job["losses"] == {11: 0.5, 12: 0.48, 13: 0.47} and job["min_grad_scale"] == 8192 and not job["nonfinite"]
+    assert job["grad_scales"] == [65536, 8192, 16384]
     assert job["epoch_s"] == 1660.0                                   # the median of the epochs after the session's first
     done = read(WIG1, epochs=[99, 100], losses=[0.2, 0.2], train_s=[400.0, 410.0], resumed=99, segment=False, final=True)
     assert done["finished"] and not done["segment_done"] and done["model"] == "wignerd" and done["epochs_done"] == 100
@@ -193,6 +194,15 @@ def test_judge_names_each_stop_rule():
     assert "forecast" in reasons(fast, first=True)
     scale = reasons([read(GATR, **{**resumed, "scales": (65536, 512)})], before)
     assert "GradScaler" in scale and "512" in scale
+    # The very first epoch of a run is set aside: the check kernel of 2026-11-26 saw GATr-cos skip 3 of its first 20
+    # steps (scale 8192), so epoch 1 may well go below the limit without anything being wrong later. It warns.
+    early = [read(GATR, epochs=list(range(1, 11)), losses=[1.0 - 0.05 * i for i in range(10)],
+                  train_s=[2100.0] + [1660.0] * 9, scales=(256, 16384))]
+    halting, warned = hc.judge(early, {}, 1)
+    assert halting == [] and len(warned) == 1 and "256" in warned[0] and "first epoch" in warned[0]
+    later_low = [read(GATR, epochs=list(range(1, 11)), losses=[1.0 - 0.05 * i for i in range(10)],
+                      train_s=[2100.0] + [1660.0] * 9, scales=(256, 16384, 512))]
+    assert "512" in " ".join(hc.judge(later_low, {}, 1)[0])
     assert reasons([read(DIT, epochs=[17, 18], losses=[1.18, 1.15], train_s=[1100.0, 1090.0], resumed=17,
                          scales=(65536, 512))], before) == ""           # the rule is GATr-cos's
     crashed = hc.read_job(row_of(DIT, "Traceback\n", rc=1), "Traceback\n")
