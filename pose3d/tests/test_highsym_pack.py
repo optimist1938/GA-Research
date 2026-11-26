@@ -170,12 +170,73 @@ def test_verdict_unmeasured_value(bad):
     assert any(r.get("run") == "option" and r["metric"] == "mre" and r["epoch"] == 2.0 for r in got["rows"])
 
 
+RECIPE = ["--model", "dit_flow", "--hidden_dim", "64", "64", "--n_epochs", "2", "--step_timing", "10"]
+
+
+def entry(name, loss, flags, rc=0):
+    """A pack.json row: the run's rc, flags and metrics."""
+    return dict(name=name, rc=rc, flags=list(flags), metrics=rows(loss))
+
+
+def three(base1=(), option=("--backbone_fp16_fallback",), **rc):
+    """b0 (seed 0), b1 (seed 1) and opt (seed 0) on RECIPE; `base1` and `option` appended to theirs."""
+    return [entry("b0", [1.0, 0.8], [*RECIPE, "--seed", "0"], rc.get("b0", 0)),
+            entry("b1", [1.04, 0.83], [*RECIPE, "--seed", "1", *base1], rc.get("b1", 0)),
+            entry("opt", [1.01, 0.81], [*RECIPE, "--seed", "0", *option], rc.get("opt", 0))]
+
+
+def trial(tmp_path, *packs, names=("b0", "b1", "opt")):
+    """highsym_trial's exit code on the pack.json files holding `packs` (lists of rows)."""
+    paths = []
+    for k, pack in enumerate(packs):
+        paths.append(tmp_path / f"pack{k}.json")
+        paths[-1].write_text(json.dumps(pack))
+    base0, base1, option = names
+    return highsym_trial.main(["--pack", *map(str, paths), "--base0", base0, "--base1", base1, "--option", option])
+
+
 def test_trial_cli(tmp_path, capsys):
-    def entry(name, loss):
-        return dict(name=name, metrics=rows(loss))
-    p = tmp_path / "pack.json"
-    p.write_text(json.dumps([entry("b0", [1.0, 0.8]), entry("b1", [1.04, 0.83]), entry("opt", [1.01, 0.81])]))
-    highsym_trial.main(["--pack", str(p), "--base0", "b0", "--base1", "b1", "--option", "opt"])
+    assert trial(tmp_path, three()) == 0
     out = capsys.readouterr().out
     assert "TRIAL metric=train_loss epoch=1" in out and "ok=True" in out
+    assert "TRIAL_FLAGS option=opt added=--backbone_fp16_fallback removed=none" in out.splitlines()
     assert "TRIAL_VERDICT option=opt verdict=pass" in out
+
+
+def test_trial_flags_name_what_the_option_adds_and_removes(tmp_path, capsys):
+    """Both forms of a flag (--seed=1, --hidden_dim 64 64) are read; an option may change a value."""
+    pack = three(option=("--hidden_dim", "32", "--highsym_preload", "gpu"))
+    pack[1]["flags"] = [*RECIPE, "--seed=1"]
+    assert trial(tmp_path, pack) == 0
+    assert ("TRIAL_FLAGS option=opt added=--hidden_dim=32,--highsym_preload=gpu removed=none"
+            in capsys.readouterr().out.splitlines())
+    pack[2]["flags"] = [f for f in pack[0]["flags"] if f != "--step_timing" and f != "10"] + ["--step_timing=20"]
+    assert trial(tmp_path, pack) == 0
+    assert ("TRIAL_FLAGS option=opt added=--step_timing=20 removed=--step_timing=10"
+            in capsys.readouterr().out.splitlines())
+
+
+@pytest.mark.parametrize("packs,names,reason", [
+    ([three()], ("b0", "b1", "b0"), "distinct"),                                    # the option is base0
+    ([three()], ("b0", "b0", "opt"), "distinct"),                                   # base1 is base0
+    ([three(), three()[:1]], ("b0", "b1", "opt"), "b0 is found more than once"),    # a name in two packs
+    ([[*three(), three()[1]]], ("b0", "b1", "opt"), "b1 is found more than once"),  # twice in one
+    ([three(opt=1)], ("b0", "b1", "opt"), "rc"),                                    # the option failed
+    ([three(b1=None)], ("b0", "b1", "opt"), "rc"),                                  # given up
+    ([three(base1=("--lr", "1e-3"))], ("b0", "b1", "opt"), "--lr=1e-3"),            # base1 is not the recipe
+    ([three(option=("--backbone_fp16_fallback", "--seed", "1"))], ("b0", "b1", "opt"), "--seed"),
+    ([three(option=())], ("b0", "b1", "opt"), "nothing"),                           # the option is the recipe
+    ([[{k: v for k, v in r.items() if k != "flags"} for r in three()]], ("b0", "b1", "opt"), "no flags"),
+])
+def test_trial_refuses(tmp_path, capsys, packs, names, reason):
+    assert trial(tmp_path, *packs, names=names) == 2
+    printed = capsys.readouterr()
+    assert printed.err.startswith("highsym_trial: ") and reason in printed.err
+    assert "TRIAL" not in printed.out                                       # no verdict, no rows
+
+
+def test_trial_refuses_bases_on_one_seed(tmp_path, capsys):
+    pack = three()
+    pack[1]["flags"] = [*RECIPE, "--seed", "0"]
+    assert trial(tmp_path, pack) == 2
+    assert "seed" in capsys.readouterr().err
