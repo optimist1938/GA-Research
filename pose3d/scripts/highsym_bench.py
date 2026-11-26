@@ -80,11 +80,11 @@ import torch
 REPO = Path(__file__).resolve().parents[1]                  # pose3d/: the trainer runs from here
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO))
+from highsym_recipes import HIGHSYM_DATA  # noqa: E402
 from sym_recipes import MODEL, MODELS, SPEED, TRAIN  # noqa: E402
 
 from pose3d.engine.timing import STEP_PARTS, TAGS, parse_line  # noqa: E402
 
-HIGHSYM_DATA = ["--dataset", "pascal_highsym", "--no-use_warp", "--no-use_synth", "--no-pre_cache"]
 BENCH = ["--n_epochs", "2", "--eval_every", "1", "--step_timing", "10"]
 STEPS, IMAGES, EVERY, TIMEOUT = 150, 128, 10, 1500
 BATCH = int(TRAIN[TRAIN.index("--batch_size") + 1])        # the recipe's global batch
