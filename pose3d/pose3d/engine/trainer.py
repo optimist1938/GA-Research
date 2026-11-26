@@ -19,7 +19,8 @@ from pose3d.datasets.symsol import SHAPE_SETS
 from pose3d.engine.likelihood import LOG_UNIFORM, symsol_log_likelihood
 from pose3d.engine.metrics import acc_at, calculate_evaluation_metrics, macro_metrics
 from pose3d.engine.sym_eval import final_sym_evaluation, out_dir, run_name
-from pose3d.engine.timing import TIMER, clock, compiled_line, emit, epoch_line, mark, metrics_line, peak_mem_mb, section, startup_line
+from pose3d.engine.timing import (TIMER, clock, compiled_line, emit, epoch_line, mark, metrics_line, peak_mem_mb,
+                                  scale_line, section, startup_line)
 from pose3d.engine.tracking import log_offline_sync
 
 
@@ -164,6 +165,8 @@ def train_epoch(model, loader, optimizer, criterion, cfg, step=None, ema=None, f
         if cfg.run.bench_steps and batch_i + 1 >= cfg.run.bench_steps:
             break
 
+    if TIMER.enabled and scaler is not None and is_main():
+        emit(scale_line(scaler))
     total_loss, n_objects = all_reduce_sum([total_loss, n_objects], cfg)
     return total_loss / max(n_objects, 1)
 

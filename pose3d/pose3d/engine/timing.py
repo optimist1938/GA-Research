@@ -292,6 +292,13 @@ def metrics_line(epoch: int, train_loss, val_loss, mre) -> str:
                  mre=_significant(mre))
 
 
+def scale_line(scaler) -> str:
+    """GRAD_SCALE scale=.. : the GradScaler's scale after an epoch's steps. It starts every epoch at 65536 and halves
+    at each step skipped for a non-finite gradient (the fp16 backbone), so it also counts those steps. A diagnostic
+    line, not in TAGS: the bench does not parse it."""
+    return f"GRAD_SCALE scale={_significant(scaler.get_scale())}"
+
+
 def peak_mem_mb(device) -> float:
     """The most memory tensors have held on `device` so far, in MiB (0 off a CUDA device)."""
     device = torch.device(device)

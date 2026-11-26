@@ -353,6 +353,17 @@ def test_metrics_line():
     assert timing.metrics_line(1, None, None, None) == "EPOCH_METRICS epoch=1 train_loss=nan val_loss=nan mre=nan"
 
 
+def test_scale_line():
+    class Scaler:
+        def get_scale(self):
+            return 65536.0 / 8
+
+    # The trainer prints it after an epoch's steps when the timer is on and a GradScaler exists (CUDA): the scale
+    # starts at 65536 and halves at every step skipped for a non-finite gradient.
+    assert timing.scale_line(Scaler()) == "GRAD_SCALE scale=8192"
+    assert "GRAD_SCALE" not in timing.TAGS                                # a diagnostic line, the bench does not parse it
+
+
 def test_peak_mem_mb(monkeypatch):
     assert timing.peak_mem_mb(CPU) == 0.0
     monkeypatch.setattr(torch.cuda, "max_memory_allocated", lambda device: 3 * 2 ** 20)
