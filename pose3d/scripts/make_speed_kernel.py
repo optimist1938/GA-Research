@@ -21,7 +21,9 @@ kinds
   equal   --checks C [C ...]: scripts/highsym_equal.py, C = solo:<model> or predict:<model>:<option>. One invocation for
           all the solo checks and one for each option of the predict checks, each into its own sub-directory of
           /kaggle/working; their equal.json lists are merged into /kaggle/working/equal.json, which is saved before the
-          kernel asserts that every row is ok.
+          kernel asserts that every row is ok. An invocation still running after --timeout seconds (default 1800) is
+          killed with its process group and its whole process tree (the DDP ranks, each in a session of its own,
+          included), and the next one goes on.
   pack    --jobs FILE --tag TAG [--timeout S]: scripts/highsym_pack.py with the jobs of FILE (embedded in the kernel;
           checked here by highsym_pack.check_jobs for the GPUs of the accelerator); pack.json and pack_<name>.log are
           the output, the kernel asserts that every training ended with exit code 0. --tag is needed (slug
@@ -153,8 +155,10 @@ assert rc == 0, f'highsym_bench.py exited with code {rc}'
 
 # Preceded by COMMIT = <the code archive's short commit>, LIMIT = <seconds an invocation may run> and INVOCATIONS = [{dir, args}, ...] (the options of
 # scripts/highsym_equal.py an invocation runs with, without --root and --out).
-EQUAL = '''import signal
+EQUAL = '''import contextlib, signal
 os.chdir(P)
+sys.path.insert(0, os.path.join(P, 'scripts'))
+from highsym_bench import STOP_WAIT, _kill, _stop, _tree
 from pose3d.config import parse_args
 from pose3d.datasets.highsym import find_root
 ROOT = find_root(parse_args(['--path_to_datasets=/tmp']))
@@ -164,13 +168,22 @@ for inv in INVOCATIONS:
     cmd = [sys.executable, '-u', 'scripts/highsym_equal.py', *inv['args'], '--root', ROOT, '--out', out]
     print(' '.join(cmd), flush=True)
     proc = subprocess.Popen(cmd, env={**os.environ, 'PYTHONUNBUFFERED': '1', 'POSE3D_COMMIT': COMMIT},
-                            start_new_session=True)   # its own process group: the ranks go with it on a timeout
+                            start_new_session=True)   # its own process group
     try:
         codes[inv['dir']] = proc.wait(timeout=LIMIT)
     except subprocess.TimeoutExpired:
-        print(f"TIMEOUT {inv['dir']} after {LIMIT:g}s: the process group is killed", flush=True)
-        os.killpg(proc.pid, signal.SIGKILL)
-        proc.wait()
+        # torchrun starts each rank in a session of its own, out of the group: the tree is collected before the kill
+        tree = _tree(proc.pid)
+        print(f"TIMEOUT {inv['dir']} after {LIMIT:g}s: its process group and tree ({len(tree)} processes) are killed",
+              flush=True)
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        _kill(tree)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=STOP_WAIT)
+        stuck = _stop(tree)
+        if stuck:
+            print(f"TIMEOUT {inv['dir']}: still running {STOP_WAIT:g}s after SIGKILL: pids {stuck}", flush=True)
         codes[inv['dir']] = -1
     report = os.path.join(out, 'equal.json')
     if os.path.exists(report):

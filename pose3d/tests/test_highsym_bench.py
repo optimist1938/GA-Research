@@ -1253,11 +1253,13 @@ import json, os, sys, time
 a = sys.argv
 out = a[a.index("--out") + 1]
 os.makedirs(out, exist_ok=True)
-if "hang" in a:                                   # a rank that never ends, and its child
-    pid = os.fork()
-    if pid == 0:
+if "hang" in a:                                   # never ends; its child is in a session of its own, like a rank
+    if os.fork() == 0:
+        os.setsid()
+        open(os.path.join(out, "child.tmp"), "w").write(f"{os.getpid()} {os.getsid(0)}")
+        os.replace(os.path.join(out, "child.tmp"), os.path.join(out, "child.pid"))
         time.sleep(600)
-    open(os.path.join(out, "child.pid"), "w").write(str(pid))
+        os._exit(0)
     time.sleep(600)
 json.dump([dict(check=os.path.basename(out), ok="bad" not in a)], open(os.path.join(out, "equal.json"), "w"))
 """
@@ -1271,6 +1273,7 @@ def _run_equal_cell(tmp_path, monkeypatch, checks, limit=None):
     work.mkdir()
     (repo / "scripts" / "highsym_equal.py").write_text(FAKE_EQUAL)
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", list(sys.path))                    # the cell puts <P>/scripts on it
     ns = dict(P=str(repo), os=os, shutil=shutil, sys=sys, time=time, json=json, subprocess=subprocess)
     cell = cells[-1].replace("/kaggle/working", str(work))
     cell = cell.replace("find_root(parse_args(['--path_to_datasets=/tmp']))", "'/data'")
@@ -1293,11 +1296,9 @@ def test_equal_cell_kills_a_hung_invocation_and_goes_on(tmp_path, monkeypatch):
         exec(compile(cell, "equal", "exec"), ns)
     assert ns["codes"] == {"solo": -1, "predict-fp16": 0, "predict-eager": 0}
     assert [r["check"] for r in json.loads((work / "equal.json").read_text())] == ["predict-fp16", "predict-eager"]
-    pid = int((work / "solo" / "child.pid").read_text())
-    assert pid > 0
-    time.sleep(0.3)
-    with pytest.raises(OSError):                                       # the whole process tree is gone
-        os.kill(pid, 0)
+    pid, sid = map(int, (work / "solo" / "child.pid").read_text().split())
+    assert pid > 0 and sid == pid                       # it led a session of its own: out of the invocation's group
+    assert _state(pid) in ("gone", "Z")                 # the whole process tree is gone, not only the group
 
 
 def test_equal_kernel_limit_defaults_to_1800(tmp_path):

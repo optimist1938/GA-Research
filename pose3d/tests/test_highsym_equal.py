@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -109,10 +110,9 @@ def test_solo_against_two_ranks_in_train_mode_without_sync(root, tmp_path):  # n
 def test_the_default_images_and_dtype_of_each_check(monkeypatch, tmp_path):
     seen = []
 
-    def check_solo(model, root, out, ranks, n, mode, no_sync, extra, dtype):
-        seen.append(("solo", n, dtype))
-        return dict(check="solo", model=model, ranks=ranks, images=n, dtype=dtype, feature_rel=0.0, grad_rel=0.0,
-                    buffer_rel=0.0, control_feature_rel=1.0, ok=True)
+    def check_solo(model, root, out, ranks, n, mode, no_sync, extra, dtype, limit):
+        seen.append(("solo", n, dtype, limit))
+        return _solo_row(model, ranks, n, dtype)
 
     def check_predict(model, option, root, n, extra):
         seen.append(("predict", n))
@@ -124,7 +124,89 @@ def test_the_default_images_and_dtype_of_each_check(monkeypatch, tmp_path):
     common = ["--models", "dit", "--root", "/nonexistent", "--out", str(tmp_path)]
     highsym_equal.main(["--check", "solo", *common])
     highsym_equal.main(["--check", "predict", "--option", "eager", *common])
-    assert seen == [("solo", 32, "float64"), ("predict", 256)]
+    assert seen == [("solo", 32, "float64", 900.0), ("predict", 256)]        # 900 s a launch of the ranks
+
+
+def _solo_row(model, ranks, n, dtype):
+    return dict(check="solo", model=model, ranks=ranks, images=n, dtype=dtype, feature_rel=0.0, grad_rel=0.0,
+                buffer_rel=0.0, control_feature_rel=1.0, ok=True)
+
+
+@pytest.mark.parametrize("check", ["solo", "predict"])
+def test_an_error_in_one_models_check_is_its_row_and_the_next_model_goes_on(monkeypatch, tmp_path, capsys, check):
+    def check_solo(model, root, out, ranks, n, mode, no_sync, extra, dtype, limit):
+        if model == "dit":
+            raise RuntimeError("CUDA out of memory")
+        return _solo_row(model, ranks, n, dtype)
+
+    def check_predict(model, option, root, n, extra):
+        if model == "dit":
+            raise RuntimeError("CUDA out of memory")
+        return dict(check="predict", model=model, option=option, images=n, filled=1, image_dependent=True,
+                    feature_rel=0.0, median_deg=0.0, max_deg=0.0, max_abs=0.0, ok=True)
+
+    monkeypatch.setattr(highsym_equal, "check_solo", check_solo)
+    monkeypatch.setattr(highsym_equal, "check_predict", check_predict)
+    option = ["--option", "eager"] if check == "predict" else []
+    assert highsym_equal.main(["--check", check, "--models", "dit", "i2s", *option, "--root", "/nonexistent",
+                               "--out", str(tmp_path)]) == 0
+    failed, done = json.loads((tmp_path / "equal.json").read_text())
+    assert (failed["check"], failed["model"], failed["ok"]) == (check, "dit", False)
+    assert failed["error"] == "RuntimeError: CUDA out of memory"
+    assert (done["model"], done["ok"]) == ("i2s", True) and "error" not in done
+    printed = capsys.readouterr().out.splitlines()
+    assert any(line.startswith(f"EQUAL check={check} model=dit ") and line.endswith(" ok=False") for line in printed)
+    assert f"EQUAL_FAILED check={check} model=dit: RuntimeError: CUDA out of memory" in printed
+    assert any(line.startswith(f"EQUAL check={check} model=i2s ") and line.endswith(" ok=True") for line in printed)
+
+
+# torch.distributed.run in the tests: it starts one rank in a session of its own (as torchrun every rank), writes the
+# rank's pid to $RANK_PIDS/<model>.pid, then hangs (dit) or dies at once, leaving the rank behind (i2s).
+FAKE_TORCHRUN = """
+import os, subprocess, sys, time
+a = sys.argv
+model = a[a.index("--models") + 1]
+rank = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True)
+pid_file = os.path.join(os.environ["RANK_PIDS"], model + ".pid")
+open(pid_file + ".tmp", "w").write(str(rank.pid))
+os.replace(pid_file + ".tmp", pid_file)
+if model == "dit":
+    time.sleep(120)
+print("the agent died", flush=True)
+os._exit(1)
+"""
+
+
+def _state(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except FileNotFoundError:
+        return "gone"
+
+
+def test_ranks_that_hang_or_are_orphaned_are_killed_and_the_next_model_goes_on(monkeypatch, tmp_path, capsys):
+    """A launch of the ranks runs under --limit; on a timeout the ranks, each in a session of its own, are killed with
+    the launcher, and ranks a dead launcher left behind are found (the script is a child subreaper) and killed."""
+    solo = dict(y=torch.zeros(8, 2), grads={"w": torch.ones(2)}, buffers={"bn.running_mean": torch.ones(2)})
+    monkeypatch.setattr(highsym_equal, "_full_fp32", lambda: None)
+    monkeypatch.setattr(highsym_equal, "one_process", lambda cfg, n, mode, dtype: ({}, torch.zeros(8, 2), solo))
+    monkeypatch.setattr(highsym_equal, "TORCHRUN", [sys.executable, "-c", FAKE_TORCHRUN])
+    monkeypatch.setenv("RANK_PIDS", str(tmp_path))
+    out = tmp_path / "out"
+    start = time.monotonic()
+    assert highsym_equal.main(["--check", "solo", "--models", "dit", "i2s", "--ranks", "2", "--images", "8",
+                               "--limit", "2", "--root", "/nonexistent", "--out", str(out), "--extra",
+                               *NO_DOWNLOAD]) == 0
+    assert time.monotonic() - start < 60
+    hung, orphaning = json.loads((out / "equal.json").read_text())
+    assert (hung["model"], hung["ok"], orphaning["model"], orphaning["ok"]) == ("dit", False, "i2s", False)
+    assert hung["error"].startswith("RuntimeError: the ranks of dit (equal_solo_dit_ddp.log) failed: timeout after 2 s")
+    assert orphaning["error"].startswith("RuntimeError: the ranks of i2s (equal_solo_i2s_ddp.log) failed: exit code 1")
+    assert "the agent died" in orphaning["error"]
+    for model in ("dit", "i2s"):
+        assert _state(int((tmp_path / f"{model}.pid").read_text())) in ("gone", "Z"), model
+    assert any(line.startswith("BENCH_LEFTOVER ") and "killed=1" in line
+               for line in capsys.readouterr().out.splitlines())                    # the orphaned rank of i2s
 
 
 @pytest.mark.parametrize("failure", ["raises", "float32"])

@@ -1,6 +1,6 @@
 """Whether a speed option of stage 2 leaves the result unchanged, on high-symmetry-PASCAL3D+.
 
-    python scripts/highsym_equal.py --check solo --models dit i2s --root <dataset> --out DIR [--ranks N] [--images 32]
+    python scripts/highsym_equal.py --check solo --models dit i2s --root <dataset> --out DIR [--ranks N] [--images 32] [--limit 900]
     python scripts/highsym_equal.py --check predict --models i2s --option eager --root <dataset> --out DIR
 
 --check solo: layout solo trains in one process with the global batch where the recipe runs DDP with SyncBatchNorm
@@ -31,7 +31,10 @@ BatchNorm buffers. One line a model:
 feature_rel = rel(one process, ddp) of the outputs, grad_rel of the gradients, buffer_rel the largest rel over the
 BatchNorm buffers, control_feature_rel = rel(one process, control) of the outputs; ok when the first three are at most
 1e-3 and the control's is above. --no_sync: the ddp ranks without SyncBatchNorm too (the tests: on the CPU the ranks
-use gloo, and SyncBatchNorm does not run there). The ranks' output goes to <out>/equal_solo_<model>_<run>.log.
+use gloo, and SyncBatchNorm does not run there). The ranks' output goes to <out>/equal_solo_<model>_<run>.log. Each
+launch of the ranks runs through highsym_bench.run_group with a limit of --limit seconds (900): on a timeout torchrun
+and every rank (torchrun starts each in a session of its own) are killed. While `main` runs the script is a child
+subreaper, so ranks that a dead torchrun left behind become its children and are killed after the launch.
 
 --check predict: the recipe (highsym_recipes.flags(model, "t4x2", n_epochs=1)) and the recipe plus the flags of
 --option (highsym_bench.OPTIONS) predict the first N validation images (256 by default) in batches of 64, torch seeded
@@ -53,17 +56,20 @@ non-finite prediction) and the largest difference of a rotation-matrix entry. ok
 image_dependent, and max_abs <= 1e-3 when neither model runs its backbone under autocast on this device, else
 median_deg <= 0.1.
 
-Both checks print their lines, rewrite <out>/equal.json (a list of dicts) after each model and exit with code 0
-(ranks that fail stop the script with the end of their log). --extra is the last option and takes the rest of the
-line: flags added to the recipe of both sides (the tests' --no-pretrained_backbone).
+Both checks print their lines, rewrite <out>/equal.json (a list of dicts) after each model and exit with code 0. A
+model whose check raises (ranks that fail or time out, the GPU's memory, ...) gets a row with ok False and `error` (the
+exception; for the ranks the timeout or the exit code and the end of their log), its traceback on stderr and its EQUAL
+line (None for what it did not measure) followed by `EQUAL_FAILED check=.. model=..: <error>`; the next model goes on.
+--extra is the last option and takes the rest of the line: flags added to the recipe of both sides (the tests'
+--no-pretrained_backbone).
 """
 import argparse
 import contextlib
 import math
 import os
-import subprocess
 import sys
 import tempfile
+import traceback
 from pathlib import Path
 
 import torch
@@ -72,7 +78,7 @@ from torch import nn
 REPO = Path(__file__).resolve().parents[1]                  # pose3d/: the ranks run from here
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO))
-from highsym_bench import OPTIONS, _save, native_bf16  # noqa: E402
+from highsym_bench import OPTIONS, _become_subreaper, _save, _subreaper, native_bf16, run_group  # noqa: E402
 from highsym_recipes import CHOICE, flags  # noqa: E402
 from sym_recipes import MODELS  # noqa: E402
 
@@ -96,7 +102,8 @@ LINE = {"solo": ("check", "model", "ranks", "images", "dtype", "feature_rel", "g
                  "control_feature_rel", "ok"),
         "predict": ("check", "model", "option", "images", "filled", "image_dependent", "feature_rel", "median_deg",
                     "max_deg", "max_abs", "ok")}
-TAIL = 30                                                   # log lines in the error of failed ranks
+LIMIT = 900                                 # seconds one launch of the ranks may run (--limit)
+TORCHRUN = [sys.executable, "-m", "torch.distributed.run"]  # the ranks' launcher (the tests replace it)
 
 
 def conditioning(cfg, model, img: torch.Tensor) -> torch.Tensor:
@@ -253,27 +260,29 @@ def one_process(cfg, n: int, mode: str, dtype: str = "float64"):
 
 
 def run_ranks(model: str, root, ranks: int, n: int, mode: str, sync: bool, extra, d: Path, log: Path,
-              dtype: str = "float64") -> list[dict]:
-    """The ranks of check solo (this script with --role rank) on W0 and w in `d`; what each rank saved there.
-    RuntimeError with the end of the log when they fail."""
-    cmd = [sys.executable, "-m", "torch.distributed.run", "--standalone", f"--nproc_per_node={ranks}",
+              dtype: str = "float64", limit: float = LIMIT) -> list[dict]:
+    """The ranks of check solo (this script with --role rank, under TORCHRUN) on W0 and w in `d`; what each rank saved
+    there. They run as one job of highsym_bench.run_group: after `limit` seconds the launcher and every rank (each in
+    a session of its own) are killed, and what a dead launcher left below this process is killed after it.
+    RuntimeError naming the model and the log, with run_group's error (the timeout or the exit code, and the end of
+    the log), when they fail or time out."""
+    cmd = [*TORCHRUN, "--standalone", f"--nproc_per_node={ranks}",
            str(Path(__file__).resolve()), "--role", "rank", "--dir", str(d), "--models", model, "--root", str(root),
            "--images", str(n), "--mode", mode, "--dtype", dtype, *([] if sync else ["--no_sync"]), "--extra", *extra]
     env = dict(os.environ)
     env.setdefault("OMP_NUM_THREADS", str(max(1, (os.cpu_count() or 1) // ranks)))
-    with open(log, "w") as f:
-        rc = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env,
-                            cwd=REPO).returncode
+    what = f"the ranks of {model} ({log.name})"
+    ((rc, error, _, _),) = run_group([dict(cmd=cmd, env=env, log=log, what=what)], limit)
     if rc != 0:
-        tail = "\n".join(log.read_text(errors="replace").splitlines()[-TAIL:])
-        raise RuntimeError(f"the ranks failed (exit code {rc}): {' '.join(cmd)}\nlast lines of {log}:\n{tail}")
+        raise RuntimeError(f"{what} failed: {error}")
     return [torch.load(d / f"rank{r}.pt", weights_only=True) for r in range(ranks)]
 
 
 def check_solo(model: str, root, out: Path, ranks: int, n: int, mode: str = "train", no_sync: bool = False,
-               extra=(), dtype: str = "float64") -> dict:
-    """The row of check solo for `model` (the module's docstring). ValueError, before the ranks run, when one process
-    leaves no gradient or no BatchNorm running statistics to compare (grad_rel and buffer_rel would be 0)."""
+               extra=(), dtype: str = "float64", limit: float = LIMIT) -> dict:
+    """The row of check solo for `model` (the module's docstring); each launch of the ranks may run `limit` seconds.
+    ValueError, before the ranks run, when one process leaves no gradient or no BatchNorm running statistics to
+    compare (grad_rel and buffer_rel would be 0)."""
     cfg = parse_args(solo_flags(model, root, extra))
     distributed.setup(cfg)                          # outside torchrun: only the device
     _full_fp32()
@@ -291,7 +300,7 @@ def check_solo(model: str, root, out: Path, ranks: int, n: int, mode: str = "tra
             torch.save(w0, d / "w0.pt")
             torch.save(w, d / "w.pt")
             runs[run] = run_ranks(model, root, ranks, n, mode, sync, extra, d, out / f"equal_solo_{model}_{run}.log",
-                                  dtype)
+                                  dtype, limit)
     ddp = runs["ddp"]
     row = dict(check="solo", model=model, ranks=ranks, images=n, dtype=dtype, mode=mode, sync=not no_sync,
                device=str(cfg.device),
@@ -489,8 +498,14 @@ def _shown(value) -> str:
 
 
 def line(row: dict) -> str:
-    """The EQUAL line of a row."""
-    return "EQUAL " + " ".join(f"{key}={_shown(row[key])}" for key in LINE[row["check"]])
+    """The EQUAL line of a row (None for what a failed check did not measure)."""
+    return "EQUAL " + " ".join(f"{key}={_shown(row.get(key))}" for key in LINE[row["check"]])
+
+
+def failed_row(check: str, model: str, error: str, **known) -> dict:
+    """The row of a check that raised: the keys of its EQUAL line (None where `known` does not give them), ok False
+    and `error`."""
+    return {**dict.fromkeys(LINE[check]), **known, "check": check, "model": model, "ok": False, "error": error}
 
 
 def main(argv=None):
@@ -505,6 +520,8 @@ def main(argv=None):
     ap.add_argument("--mode", choices=("train", "eval"), default="train", help="solo: the mode of the model")
     ap.add_argument("--no_sync", action="store_true", help="solo: the ddp ranks without SyncBatchNorm too")
     ap.add_argument("--dtype", choices=DTYPES, default=DTYPES[0], help="solo: the dtype both sides run in")
+    ap.add_argument("--limit", type=float, default=LIMIT, metavar="SECONDS",
+                    help=f"solo: seconds one launch of the ranks may run (default {LIMIT})")
     ap.add_argument("--role", choices=("main", "rank"), default="main",
                     help="rank: one rank of check solo, started by the main role under torch.distributed.run")
     ap.add_argument("--dir", help="--role rank: W0 and w, and what the rank saves")
@@ -532,14 +549,29 @@ def main(argv=None):
         ap.error(f"--images {n} is not divisible by {ranks} ranks")
     a.out.mkdir(parents=True, exist_ok=True)
     rows = []
-    for model in a.models:
-        if a.check == "solo":
-            row = check_solo(model, a.root, a.out, ranks, n, a.mode, a.no_sync, a.extra, a.dtype)
-        else:
-            row = check_predict(model, a.option, a.root, n, a.extra)
-        print(line(row), flush=True)
-        rows.append(row)
-        _save(a.out / "equal.json", rows)
+    subreaper = _become_subreaper()                         # ranks orphaned by a dead launcher become its children
+    try:
+        for model in a.models:
+            try:
+                if a.check == "solo":
+                    row = check_solo(model, a.root, a.out, ranks, n, a.mode, a.no_sync, a.extra, a.dtype, a.limit)
+                else:
+                    row = check_predict(model, a.option, a.root, n, a.extra)
+            except Exception as e:                          # this model's row says so; the next model goes on
+                traceback.print_exc()
+                known = dict(ranks=ranks, images=n, dtype=a.dtype) if a.check == "solo" else dict(option=a.option,
+                                                                                                   images=n)
+                row = failed_row(a.check, model, f"{type(e).__name__}: {e}", **known)
+            print(line(row), flush=True)
+            if "error" in row:
+                _free_gpu()                                 # what the failed check held, before the next model
+                print(f"EQUAL_FAILED check={a.check} model={model}: " + row["error"].replace("\n", "\n    | "),
+                      flush=True)
+            rows.append(row)
+            _save(a.out / "equal.json", rows)
+    finally:
+        if subreaper:                                       # leave a caller's process (a test) as it was
+            _subreaper(0, "WARNING: could not stop being a child subreaper ({})")
     return 0
 
 
