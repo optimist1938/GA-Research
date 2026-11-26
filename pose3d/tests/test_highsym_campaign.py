@@ -228,3 +228,264 @@ def test_quota_spent_adds_the_sessions():
                                         dict(quota_before=19.1, quota_after=None, hours=10.5)]
     state["chains"]["b"]["sessions"] = [dict(quota_before=22.6, quota_after=21.4, hours=1.5)]
     assert math.isclose(hc.quota_spent(state), 4.9 + 10.5 + 1.2)
+
+
+# ---- the runner, with Kaggle faked ----------------------------------------------------------------------------------
+
+class FakeKaggle:
+    """Answers from tables; records every push. `outputs[ref]` is {job name: log} of a finished session."""
+
+    def __init__(self, quota=None):
+        self.quotas = dict(quota or {"account3": 24.0, "account5": 22.6})
+        self.statuses, self.outputs, self.pushes, self.push_result, self.fetches = {}, {}, [], {}, []
+
+    def quota(self, account):
+        return self.quotas.get(account)
+
+    def status(self, account, ref):
+        return self.statuses.get(ref, "NOT_FOUND")
+
+    def push(self, account, directory):
+        ref = json.loads((Path(directory) / "kernel.json").read_text())["ref"]
+        self.pushes.append((account, ref))
+        ok, text, status = self.push_result.get(ref, (True, "Kernel version 1 successfully pushed.", "QUEUED"))
+        if status:
+            self.statuses[ref] = status
+        return ok, text
+
+    def fetch(self, account, ref, directory, pattern):
+        self.fetches.append(ref)
+        logs = self.outputs.get(ref)
+        if logs is None:
+            return
+        Path(directory).mkdir(parents=True, exist_ok=True)
+        rows = []
+        for name, (log, rc) in logs.items():
+            (Path(directory) / f"pack_{name}.log").write_text(log)
+            rows.append(row_of(name, log, rc))
+        (Path(directory) / "pack.json").write_text(json.dumps(rows))
+
+
+def fake_make_kernel(calls):
+    def make(owner, slug, jobs, timeout, resume_kernel, out):
+        calls.append(dict(owner=owner, slug=slug, jobs=jobs, timeout=timeout, resume_kernel=resume_kernel))
+        out = Path(out)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "kernel.json").write_text(json.dumps(dict(ref=f"{owner}/{slug}")))
+        return out
+    return make
+
+
+@pytest.fixture
+def world(tmp_path):
+    kaggle, calls, saves = FakeKaggle(), [], []
+    state = hc.new_state()
+
+    def run(now=1000.0, **kwargs):
+        return hc.step(state, kaggle, fake_make_kernel(calls), now, tmp_path / "runs",
+                       save=lambda: saves.append(json.loads(json.dumps(state))), **kwargs)
+
+    return dict(kaggle=kaggle, calls=calls, saves=saves, state=state, run=run, out=tmp_path / "runs")
+
+
+REF_A1, REF_B1 = "saudabubin/hsym-pack-t4x2-train-a-s01", "avgurpetrovich/hsym-pack-t4x2-train-b-s01"
+REF_A2 = "saudabubin/hsym-pack-t4x2-train-a-s02"
+FIRST_A = {GATR: (log_of(list(range(1, 11)), [1.0 - 0.05 * i for i in range(10)], [2100.0] + [1660.0] * 9), 0),
+           DIT: (log_of(list(range(1, 17)), [2.0 - 0.05 * i for i in range(16)], [1300.0] + [1100.0] * 15), 0)}
+
+
+def test_first_step_pushes_one_session_per_chain(world):
+    lines = world["run"]()
+    assert world["kaggle"].pushes == [("account3", REF_A1), ("account5", REF_B1)]
+    a, b = world["calls"]
+    assert a["owner"] == "saudabubin" and a["slug"] == "hsym-pack-t4x2-train-a-s01" and a["resume_kernel"] is None
+    assert a["timeout"] == hc.pack_timeout(10.5) and [j["name"] for j in a["jobs"]] == [GATR, DIT]
+    assert b["owner"] == "avgurpetrovich" and [j["name"] for j in b["jobs"]] == [I2S, WIG]
+    session = world["state"]["chains"]["a"]["sessions"][0]
+    assert session["no"] == 1 and session["ref"] == REF_A1 and session["status"] == "QUEUED"
+    assert session["hours"] == 10.5 and session["quota_before"] == 24.0 and session["jobs"] == [GATR, DIT]
+    assert any("pushed" in line and REF_A1 in line for line in lines)
+
+
+def test_running_session_is_only_polled(world):
+    world["run"]()
+    world["kaggle"].statuses[REF_A1] = world["kaggle"].statuses[REF_B1] = "RUNNING"
+    world["run"](now=2000.0)
+    assert len(world["kaggle"].pushes) == 2 and world["kaggle"].fetches == []
+    assert world["state"]["chains"]["a"]["sessions"][0]["status"] == "RUNNING"
+
+
+def test_complete_session_is_judged_and_the_next_one_resumes(world):
+    world["run"](only="a")
+    kaggle = world["kaggle"]
+    kaggle.statuses[REF_A1], kaggle.outputs[REF_A1], kaggle.quotas["account3"] = "COMPLETE", FIRST_A, 19.0
+    world["run"](now=20000.0, only="a")
+    chain = world["state"]["chains"]["a"]
+    first, second = chain["sessions"]
+    assert first["status"] == "DONE" and first["quota_after"] == 19.0 and first["reasons"] == []
+    assert chain["progress"][GATR]["epochs_done"] == 10 and chain["progress"][DIT]["epochs_done"] == 16
+    assert chain["halted"] == [] and kaggle.pushes[-1] == ("account3", REF_A2)
+    call = world["calls"][-1]
+    assert call["resume_kernel"] == REF_A1 and second["hours"] == 10.5 and second["quota_before"] == 19.0
+    assert all(any(f == f"@prev/{j['name']}.latest.pth" for f in j["flags"]) for j in call["jobs"])
+    assert (world["out"] / "hsym-pack-t4x2-train-a-s01" / "pack.json").exists()
+
+
+def test_stop_rule_halts_the_chain_and_not_the_other(world):
+    world["run"]()
+    kaggle = world["kaggle"]
+    slow = dict(FIRST_A, **{GATR: (log_of(list(range(1, 11)), [1.0] * 10, [2400.0] * 10), 0)})
+    kaggle.statuses[REF_A1], kaggle.outputs[REF_A1] = "COMPLETE", slow
+    kaggle.statuses[REF_B1] = "RUNNING"
+    lines = world["run"](now=20000.0)
+    chain = world["state"]["chains"]["a"]
+    assert chain["halted"] and "forecast" in chain["halted"][0] and len(chain["sessions"]) == 1
+    assert any("HALT" in line and "forecast" in line for line in lines)
+    assert world["state"]["chains"]["b"]["halted"] == []
+    world["run"](now=30000.0)
+    assert len(kaggle.pushes) == 2 and len(chain["sessions"]) == 1          # a halted chain is left alone
+
+
+def test_error_status_halts_with_what_the_session_left(world):
+    world["run"](only="a")
+    kaggle = world["kaggle"]
+    kaggle.statuses[REF_A1] = "ERROR"
+    kaggle.outputs[REF_A1] = {GATR: (log_of([1, 2], [1.0, 0.9], [1700.0, 1660.0], segment=False), 1), DIT: FIRST_A[DIT]}
+    world["run"](now=5000.0, only="a")
+    chain = world["state"]["chains"]["a"]
+    assert chain["halted"][0] == "kernel status ERROR" and any("exit code 1" in r for r in chain["halted"])
+    assert chain["progress"][GATR]["epochs_done"] == 2 and chain["progress"][DIT]["epochs_done"] == 16
+    assert len(kaggle.pushes) == 1
+
+
+def test_a_session_without_output_is_asked_again_then_halts(world):
+    world["run"](only="a")
+    world["kaggle"].statuses[REF_A1] = "ERROR"                      # it died before the pack wrote anything
+    for i in range(hc.FETCH_ATTEMPTS - 1):
+        world["run"](now=5000.0 + i, only="a")
+        assert world["state"]["chains"]["a"]["halted"] == []
+    world["run"](now=6000.0, only="a")
+    halted = world["state"]["chains"]["a"]["halted"]
+    assert halted and "pack.json" in halted[-1] and world["kaggle"].fetches.count(REF_A1) == hc.FETCH_ATTEMPTS
+
+
+def test_low_quota_waits_without_pushing(world):
+    world["kaggle"].quotas = {"account3": 1.2, "account5": None}
+    lines = world["run"]()
+    assert world["kaggle"].pushes == [] and world["state"]["chains"]["a"]["sessions"] == []
+    assert any("waiting" in line and "1.2" in line for line in lines)
+    assert any("quota unknown" in line for line in lines)
+    world["kaggle"].quotas["account3"] = 8.5
+    world["run"](only="a")
+    assert world["state"]["chains"]["a"]["sessions"][0]["hours"] == 8.0
+
+
+def test_pushing_state_is_saved_before_the_push_and_not_pushed_twice(world):
+    kaggle = world["kaggle"]
+    original = kaggle.push
+
+    def dies(account, directory):
+        original(account, directory)                               # Kaggle took the kernel ...
+        raise KeyboardInterrupt                                    # ... and the campaign was killed before it knew
+
+    kaggle.push = dies
+    with pytest.raises(KeyboardInterrupt):
+        world["run"](only="a")
+    assert world["saves"][-1]["chains"]["a"]["sessions"][0]["status"] == "PUSHING"   # on disk before the push
+    kaggle.push = original
+    world["state"]["chains"]["a"] = world["saves"][-1]["chains"]["a"]                # the restart reads the file
+    kaggle.statuses[REF_A1] = "RUNNING"
+    world["run"](now=2000.0, only="a")
+    assert kaggle.pushes == [("account3", REF_A1)]
+    assert world["state"]["chains"]["a"]["sessions"][0]["status"] == "RUNNING"
+
+
+def test_push_that_never_reached_kaggle_is_repeated(world):
+    kaggle = world["kaggle"]
+    kaggle.push_result[REF_A1] = (False, "HTTPSConnectionPool: Max retries exceeded", None)
+    world["run"](only="a")
+    assert world["state"]["chains"]["a"]["sessions"][0]["status"] == "PUSHING"
+    del kaggle.push_result[REF_A1]
+    world["run"](now=2000.0, only="a")
+    assert kaggle.pushes == [("account3", REF_A1)] * 2 and len(world["state"]["chains"]["a"]["sessions"]) == 1
+    assert world["state"]["chains"]["a"]["sessions"][0]["status"] == "QUEUED"
+
+
+def test_push_error_that_started_the_kernel_is_adopted(world):
+    world["kaggle"].push_result[REF_A1] = (False, "Expecting value: line 1 column 1 (char 0)", "RUNNING")
+    world["run"](only="a")
+    assert world["state"]["chains"]["a"]["sessions"][0]["status"] == "RUNNING"
+    world["run"](now=2000.0, only="a")
+    assert world["kaggle"].pushes == [("account3", REF_A1)]
+
+
+def test_unknown_status_changes_nothing(world):
+    world["run"](only="a")
+    world["kaggle"].statuses[REF_A1] = "UNKNOWN"
+    before = json.dumps(world["state"], sort_keys=True)
+    world["run"](now=2000.0, only="a")
+    assert json.dumps(world["state"], sort_keys=True) == before and len(world["kaggle"].pushes) == 1
+    world["state"]["chains"]["a"]["sessions"][0]["status"] = "PUSHING"       # even for a push it is not sure of
+    world["run"](now=3000.0, only="a")
+    assert len(world["kaggle"].pushes) == 1
+
+
+def test_finished_chain_is_left_alone_and_the_quota_cap_halts_both(world):
+    state = world["state"]
+    state["chains"]["b"]["progress"] = {I2S: dict(epochs_done=100, finished=True, losses=[]),
+                                        WIG: dict(epochs_done=100, finished=True, losses=[])}
+    world["run"](only="b")
+    assert world["kaggle"].pushes == []
+    assert hc.campaign_over(state, only="b") and not hc.campaign_over(state)
+    world["run"](only="a")
+    kaggle = world["kaggle"]
+    state["chains"]["a"]["sessions"][0]["quota_before"] = 100.0              # an absurd bill
+    kaggle.statuses[REF_A1], kaggle.outputs[REF_A1], kaggle.quotas["account3"] = "COMPLETE", FIRST_A, 19.0
+    world["run"](now=20000.0)
+    assert all("quota" in state["chains"][c]["halted"][-1] for c in ("a", "b"))
+    assert len(kaggle.pushes) == 1 and hc.campaign_over(state)
+
+
+def test_dry_run_sends_nothing(tmp_path, capsys):
+    assert hc.main(["--state", str(tmp_path / "s.json"), "--dry_run"]) == 0
+    out = capsys.readouterr().out
+    assert not (tmp_path / "s.json").exists()
+    for text in ("hsym-pack-t4x2-train-a-s01", "hsym-pack-t4x2-train-b-s01", GATR, DIT, I2S, WIG, "--stop_after_epoch 16",
+                 "gpus [0]", "gpus [1]", "account3", "account5"):
+        assert text in out, text
+    assert out.count("--stop_after_epoch 10") == 3
+
+
+def test_kaggle_answers_are_read_conservatively():
+    assert hc.parse_status('x has status "KernelWorkerStatus.RUNNING"') == "RUNNING"
+    assert hc.parse_status('x has status "KernelWorkerStatus.CANCEL_ACKNOWLEDGED"') == "CANCEL_ACKNOWLEDGED"
+    missing = "Cannot access kernel 'a/b' (Permission 'kernels.get' was denied). The most likely cause is a wrong kernel slug."
+    assert hc.parse_status(missing) == "MISSING"
+    assert hc.parse_status("HTTPSConnectionPool(host='api.kaggle.com'): Max retries exceeded") == "UNKNOWN"
+    assert hc.parse_status("") == "UNKNOWN"
+    listed = "ref,title,author,lastRunTime,totalVotes\na/hsym-pack-t4x2-train-a-s01,t,A,2026,0\n"
+    assert hc.listed(listed, "a/hsym-pack-t4x2-train-a-s01") is True
+    assert hc.listed("ref,title,author,lastRunTime,totalVotes\na/other,t,A,2026,0\n", "a/hsym-pack-t4x2-train-a-s01") is False
+    assert hc.listed("Not found\n", "a/hsym-pack-t4x2-train-a-s01") is False
+    assert hc.listed("HTTPSConnectionPool: Max retries exceeded", "a/b") is None      # no answer: not "absent"
+    quota = '[{"resource": "GPU", "used": "5.98h", "remaining": "24.02h", "total": "30.00h"}, {"resource": "TPU", "remaining": "20.00h"}]'
+    assert hc.parse_quota(quota) == 24.02 and hc.parse_quota("SSLError") is None and hc.parse_quota("[]") is None
+
+
+def test_status_says_not_found_only_when_the_listing_agrees(monkeypatch):
+    answers = {}
+    kaggle = hc.Kaggle(kg="kg.py")
+    monkeypatch.setattr(kaggle, "_call", lambda account, *args, **kw: answers[args[1]])
+    missing = (0, "Cannot access kernel 'a/b' (Permission 'kernels.get' was denied).")
+    answers.update(status=missing, list=(0, "Not found\n"))
+    assert kaggle.status("account3", "a/b") == "NOT_FOUND"
+    answers["list"] = (0, "ref,title\na/b,t\n")
+    assert kaggle.status("account3", "a/b") == "UNKNOWN"              # it exists: the status call was wrong
+    answers["list"] = (1, "timeout")
+    assert kaggle.status("account3", "a/b") == "UNKNOWN"
+    answers["status"] = (0, 'a/b has status "KernelWorkerStatus.COMPLETE"')
+    assert kaggle.status("account3", "a/b") == "COMPLETE"
+    answers["push"] = (0, "Kernel version 1 successfully pushed.  Please check progress at https://...")
+    assert kaggle.push("account3", "dir") == (True, answers["push"][1])
+    answers["push"] = (0, "Kernel push error: Maximum batch GPU session count of 2 reached.")
+    assert kaggle.push("account3", "dir")[0] is False

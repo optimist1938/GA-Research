@@ -241,3 +241,262 @@ def quota_spent(state: dict) -> float:
             else:
                 total += s.get("hours") or 0.0
     return total
+
+
+# ---- Kaggle ---------------------------------------------------------------------------------------------------------
+
+KG = "/home/bebra/GA-Research/.claude/worktrees/pose-pe/gpu_pool/kg.py"
+ENDED = ("COMPLETE", "ERROR", "CANCEL_ACKNOWLEDGED", "CANCELLED", "CANCEL_REQUESTED")
+LIVE = ("RUNNING", "QUEUED", "NEW", "PENDING")
+FETCH = r"(pack\.json|pack_.*\.log|.*\.hs_eval\.npz)$"      # never the checkpoints: kernel outputs download slowly
+FETCH_ATTEMPTS = 3              # passes that look for pack.json of an ended session before the chain is halted
+STATUS = re.compile(r"KernelWorkerStatus\.([A-Z_]+)")
+
+
+def parse_status(text: str) -> str:
+    """The kernel's status word; MISSING when Kaggle says it cannot access the kernel (it does so for a kernel that
+    does not exist); UNKNOWN for anything else (no connection, an error page)."""
+    match = STATUS.search(text)
+    if match:
+        return match.group(1)
+    if "Cannot access kernel" in text or "wrong kernel slug" in text:
+        return "MISSING"
+    return "UNKNOWN"
+
+
+def listed(text: str, ref: str):
+    """Whether `kernels list --mine --search` shows `ref`: True, False, or None when the answer is not a listing."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if lines and lines[0].startswith("ref,"):
+        return any(line.split(",", 1)[0] == ref for line in lines[1:])
+    if lines == ["Not found"]:
+        return False
+    return None
+
+
+def parse_quota(text: str):
+    """Hours of GPU quota left, from `quota --format json`; None when the answer is not that."""
+    try:
+        rows = json.loads(text)
+        gpu = next(r for r in rows if r.get("resource") == "GPU")
+        return float(str(gpu["remaining"]).rstrip("h"))
+    except (ValueError, StopIteration, KeyError, TypeError, AttributeError):
+        return None
+
+
+class Kaggle:
+    """The four things the campaign asks of Kaggle, through gpu_pool/kg.py. A call that fails says so (None, UNKNOWN,
+    False); it never guesses."""
+
+    def __init__(self, kg: str = KG):
+        self.kg = kg
+
+    def _call(self, account: str, *args, timeout: float = 180):
+        import subprocess
+
+        try:
+            r = subprocess.run([sys.executable, self.kg, account, *args], capture_output=True, text=True, timeout=timeout)
+            return r.returncode, (r.stdout + r.stderr).strip()
+        except subprocess.TimeoutExpired:
+            return 1, "timeout"
+
+    def quota(self, account: str):
+        return parse_quota(self._call(account, "quota", "--format", "json", timeout=90)[1])
+
+    def status(self, account: str, ref: str) -> str:
+        """RUNNING, COMPLETE, ...; NOT_FOUND only when the status call says the kernel is missing AND the account's
+        listing does not show it; UNKNOWN whenever Kaggle gave no clear answer."""
+        status = parse_status(self._call(account, "kernels", "status", ref, timeout=90)[1])
+        if status != "MISSING":
+            return status
+        code, text = self._call(account, "kernels", "list", "--mine", "--search", ref.split("/", 1)[1], "--csv", timeout=90)
+        return "NOT_FOUND" if code == 0 and listed(text, ref) is False else "UNKNOWN"
+
+    def push(self, account: str, directory) -> tuple[bool, str]:
+        code, text = self._call(account, "kernels", "push", "-p", str(directory), timeout=600)
+        return code == 0 and "successfully pushed" in text, text
+
+    def fetch(self, account: str, ref: str, directory, pattern: str = FETCH) -> None:
+        Path(directory).mkdir(parents=True, exist_ok=True)
+        self._call(account, "kernels", "output", ref, "-p", str(directory), "--file-pattern", pattern, timeout=1800)
+
+
+def make_kernel(owner: str, slug_: str, jobs: list[dict], timeout: int, resume_kernel, out) -> Path:
+    """The kernel directory of a session: make_speed_kernel's pack of `jobs`, with the previous kernel mounted."""
+    import make_speed_kernel
+
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "jobs.json").write_text(json.dumps(jobs, indent=1))
+    prefix = f"hsym-pack-{ACCEL}-"
+    if not slug_.startswith(prefix):
+        raise ValueError(f"{slug_}: a session's slug starts with {prefix}")
+    argv = ["--kind", "pack", "--owner", owner, "--accel", ACCEL, "--out", str(out / "kernel"), "--jobs",
+            str(out / "jobs.json"), "--tag", slug_[len(prefix):], "--timeout", str(timeout)]
+    return make_speed_kernel.main(argv + (["--resume_kernel", resume_kernel] if resume_kernel else []))
+
+
+# ---- the runner -----------------------------------------------------------------------------------------------------
+
+def _commit() -> str:
+    import subprocess
+
+    r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=Path(__file__).parent, capture_output=True, text=True)
+    return r.stdout.strip() or "unknown"
+
+
+def _halt(chain_state: dict, reasons: list[str], lines: list[str], name: str) -> None:
+    chain_state["halted"] = [*chain_state["halted"], *reasons]
+    lines += [f"HALT chain {name}: {reason}" for reason in reasons]
+
+
+def _close(state, name, session, status, kaggle, out_dir, lines) -> bool:
+    """Read an ended session into the state; False while its output is not there yet."""
+    chain, c = CHAINS[name], state["chains"][name]
+    directory = Path(out_dir) / session["slug"]
+    kaggle.fetch(chain["account"], session["ref"], directory, FETCH)
+    reasons = [] if status == "COMPLETE" else [f"kernel status {status}"]
+    pack = directory / "pack.json"
+    if not pack.exists():
+        session["fetch_attempts"] = session.get("fetch_attempts", 0) + 1
+        if session["fetch_attempts"] < FETCH_ATTEMPTS:
+            lines.append(f"chain {name}: {session['ref']} ended as {status}, its pack.json is not fetched yet "
+                         f"(attempt {session['fetch_attempts']} of {FETCH_ATTEMPTS})")
+            return False
+        reasons.append(f"{session['ref']} ended as {status} and left no pack.json (it died before the pack wrote it, "
+                       f"or the output cannot be fetched)")
+        jobs = []
+    else:
+        jobs = []
+        for row in json.loads(pack.read_text()):
+            log = directory / f"pack_{row['name']}.log"
+            jobs.append(read_job(row, log.read_text(errors="replace") if log.exists() else ""))
+        reasons += judge(jobs, c["progress"], first_session=session["no"] == 1)
+        c["progress"] = advance(c["progress"], jobs)
+    session.update(status="DONE", ended_as=status, reasons=reasons, quota_after=kaggle.quota(chain["account"]),
+                   epochs={j["name"]: j["epochs_done"] for j in jobs}, epoch_s={j["name"]: j["epoch_s"] for j in jobs},
+                   finished=[j["name"] for j in jobs if j["finished"]])
+    lines.append(f"chain {name}: {session['ref']} ended as {status}: " + ", ".join(
+        f"{j['name']} epoch {j['epochs_done']}" + (" FINISHED" if j["finished"] else "") for j in jobs))
+    if reasons:
+        _halt(c, reasons, lines, name)
+    spent = quota_spent(state)
+    if spent > QUOTA_CAP:
+        for other, other_state in state["chains"].items():
+            _halt(other_state, [f"the campaign has spent {spent:.1f} h of quota, its cap is {QUOTA_CAP:g} h"], lines, other)
+    return True
+
+
+def _push(state, name, session, kaggle, make, now, out_dir, save, lines) -> None:
+    chain = CHAINS[name]
+    resume = session.get("resume_kernel")
+    directory = make(chain["owner"], session["slug"], session["job_list"], pack_timeout(session["hours"]), resume,
+                     Path(out_dir) / session["slug"] / "kernel_src")
+    save()                                               # PUSHING is on disk before Kaggle is asked
+    ok, text = kaggle.push(chain["account"], directory)
+    if ok:
+        session.update(status="QUEUED", pushed_at=now)
+        lines.append(f"chain {name}: pushed {session['ref']} ({session['hours']:g} h, {', '.join(session['jobs'])})")
+        return
+    status = kaggle.status(chain["account"], session["ref"])      # a push may report an error and still go through
+    if status in LIVE or status in ENDED:
+        session.update(status=status, pushed_at=now)
+        lines.append(f"chain {name}: the push of {session['ref']} reported an error but the kernel is {status}")
+    else:
+        lines.append(f"chain {name}: push of {session['ref']} failed, will be looked at again: {text[-200:]!r}")
+
+
+def step(state: dict, kaggle, make, now: float, out_dir, save=lambda: None, only=None) -> list[str]:
+    """One pass over the chains: poll a running session, read an ended one, push the next. Returns log lines."""
+    lines = []
+    for name, chain in CHAINS.items():
+        if only and name != only:
+            continue
+        c = state["chains"][name]
+        if c["halted"]:
+            continue
+        session = c["sessions"][-1] if c["sessions"] else None
+        if session and session["status"] != "DONE":
+            status = kaggle.status(chain["account"], session["ref"])
+            if status == "UNKNOWN":
+                continue                                 # no answer is not an answer
+            if session["status"] == "PUSHING" and status == "NOT_FOUND":
+                _push(state, name, session, kaggle, make, now, out_dir, save, lines)
+                continue
+            if status == "NOT_FOUND":
+                continue                                 # a kernel that was seen cannot vanish: ask again later
+            if status not in ENDED:
+                session["status"] = status
+                continue
+            if not _close(state, name, session, status, kaggle, out_dir, lines):
+                continue
+        if c["halted"] or chain_done(chain, c["progress"]):
+            continue
+        quota = kaggle.quota(chain["account"])
+        if quota is None:
+            lines.append(f"chain {name}: quota unknown ({chain['account']} did not answer)")
+            continue
+        hours = segment_hours(quota)
+        if hours is None:
+            lines.append(f"chain {name}: waiting for quota ({chain['account']} has {quota:g} h left)")
+            continue
+        jobs = session_jobs(chain, c["progress"], hours)
+        if not jobs:
+            continue
+        number = len(c["sessions"]) + 1
+        wants_previous = any(f.startswith("@prev/") for j in jobs for f in j["flags"])
+        session = dict(no=number, slug=slug(name, number), ref=f"{chain['owner']}/{slug(name, number)}", status="PUSHING",
+                       hours=hours, jobs=[j["name"] for j in jobs], job_list=jobs, quota_before=quota, quota_after=None,
+                       created_at=now, commit=_commit(),
+                       resume_kernel=c["sessions"][-1]["ref"] if wants_previous and c["sessions"] else None)
+        c["sessions"].append(session)
+        _push(state, name, session, kaggle, make, now, out_dir, save, lines)
+    return lines
+
+
+def campaign_over(state: dict, only=None) -> bool:
+    return all(c["halted"] or chain_done(CHAINS[name], c["progress"]) for name, c in state["chains"].items()
+               if not only or name == only)
+
+
+def main(argv=None) -> int:
+    import argparse
+    import time
+
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--state", required=True, type=Path, help="the campaign's state file (created when missing)")
+    ap.add_argument("--once", action="store_true", help="one pass, then exit")
+    ap.add_argument("--dry_run", action="store_true", help="print the next sessions' jobs; nothing is sent or saved")
+    ap.add_argument("--interval", type=float, default=300.0, help="seconds between passes")
+    ap.add_argument("--only", choices=sorted(CHAINS))
+    a = ap.parse_args(argv)
+    state = load_state(a.state)
+    if a.dry_run:
+        for name, chain in CHAINS.items():
+            if a.only and name != a.only:
+                continue
+            c = state["chains"][name]
+            number = len(c["sessions"]) + 1
+            print(f"chain {name}: {chain['account']} ({chain['owner']}), next session {slug(name, number)}, "
+                  f"halted: {c['halted'] or 'no'}")
+            for job in session_jobs(chain, c["progress"], MAX_HOURS):
+                print(f"  {job['name']} gpus {job['gpus']}: {' '.join(job['flags'])}")
+        return 0
+    out_dir, kaggle = a.state.parent, Kaggle()
+    while True:
+        lines = step(state, kaggle, make_kernel, time.time(), out_dir, save=lambda: save_state(a.state, state),
+                     only=a.only)
+        save_state(a.state, state)
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
+        for line in lines:
+            print(stamp, line, flush=True)
+        if a.once or campaign_over(state, a.only):
+            if campaign_over(state, a.only):
+                print(stamp, "CAMPAIGN OVER:", {n: ("halted" if c["halted"] else "done") for n, c in state["chains"].items()
+                                                if not a.only or n == a.only}, flush=True)
+            return 0
+        time.sleep(a.interval)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
