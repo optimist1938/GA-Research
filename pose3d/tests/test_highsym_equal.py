@@ -76,20 +76,24 @@ def _run(root, out, check, *args, extra=()):
     return proc.stdout, json.loads((out / "equal.json").read_text())
 
 
-SOLO_LINE = (r"^EQUAL check=solo model=dit ranks=2 images=8 feature_rel=\S+ grad_rel=\S+ buffer_rel=\S+ "
+SOLO_LINE = (r"^EQUAL check=solo model=dit ranks=2 images=8 dtype={} feature_rel=\S+ grad_rel=\S+ buffer_rel=\S+ "
              r"control_feature_rel=\S+ ok=(True|False)$")
 
 
 @needs_open3d
-def test_solo_against_two_ranks_in_eval_mode(root, tmp_path):  # noqa: F811
-    """Without BatchNorm statistics the split over the ranks and DDP's gradient average change nothing."""
+@pytest.mark.parametrize("dtype, tolerance", [(None, 1e-9), ("float32", 1e-4)])
+def test_solo_against_two_ranks_in_eval_mode(root, tmp_path, dtype, tolerance):  # noqa: F811
+    """Without BatchNorm statistics the split over the ranks and DDP's gradient average change nothing: to rounding
+    in float64 (the default), to float32's rounding with --dtype float32."""
+    chosen = ["--dtype", dtype] if dtype else []
     stdout, rows = _run(root, tmp_path, "solo", "--models", "dit", "--ranks", "2", "--images", "8", "--mode", "eval",
-                        "--no_sync")
-    assert re.search(SOLO_LINE, stdout, re.M), stdout
+                        "--no_sync", *chosen)
+    assert re.search(SOLO_LINE.format(dtype or "float64"), stdout, re.M), stdout
     [row] = rows
     assert (row["check"], row["model"], row["ranks"], row["images"]) == ("solo", "dit", 2, 8)
-    assert row["feature_rel"] <= 1e-5 and row["grad_rel"] <= 1e-4 and row["buffer_rel"] == 0.0
-    assert row["control_feature_rel"] <= 1e-5 and not row["ok"]      # a control that does not differ fails the check
+    assert row["dtype"] == (dtype or "float64")
+    assert row["feature_rel"] <= tolerance and row["grad_rel"] <= tolerance and row["buffer_rel"] == 0.0
+    assert row["control_feature_rel"] <= tolerance and not row["ok"]     # a control that does not differ fails
 
 
 @needs_open3d
@@ -97,9 +101,61 @@ def test_solo_against_two_ranks_in_train_mode_without_sync(root, tmp_path):  # n
     """Per-rank BatchNorm statistics: the output, and rank 0's running statistics, differ from one process's."""
     stdout, [row] = _run(root, tmp_path, "solo", "--models", "dit", "--ranks", "2", "--images", "8", "--mode",
                          "train", "--no_sync")
-    assert re.search(SOLO_LINE, stdout, re.M), stdout
+    assert re.search(SOLO_LINE.format("float64"), stdout, re.M), stdout
     assert row["feature_rel"] > 1e-3 and row["buffer_rel"] > 1e-3 and row["control_feature_rel"] > 1e-3
     assert not row["ok"]
+
+
+def test_the_default_images_and_dtype_of_each_check(monkeypatch, tmp_path):
+    seen = []
+
+    def check_solo(model, root, out, ranks, n, mode, no_sync, extra, dtype):
+        seen.append(("solo", n, dtype))
+        return dict(check="solo", model=model, ranks=ranks, images=n, dtype=dtype, feature_rel=0.0, grad_rel=0.0,
+                    buffer_rel=0.0, control_feature_rel=1.0, ok=True)
+
+    def check_predict(model, option, root, n, extra):
+        seen.append(("predict", n))
+        return dict(check="predict", model=model, option=option, images=n, filled=1, image_dependent=True,
+                    feature_rel=0.0, median_deg=0.0, max_deg=0.0, max_abs=0.0, ok=True)
+
+    monkeypatch.setattr(highsym_equal, "check_solo", check_solo)
+    monkeypatch.setattr(highsym_equal, "check_predict", check_predict)
+    common = ["--models", "dit", "--root", "/nonexistent", "--out", str(tmp_path)]
+    highsym_equal.main(["--check", "solo", *common])
+    highsym_equal.main(["--check", "predict", "--option", "eager", *common])
+    assert seen == [("solo", 32, "float64"), ("predict", 256)]
+
+
+@pytest.mark.parametrize("failure", ["raises", "float32"])
+def test_a_conditioning_that_cannot_run_in_float64_names_the_model_and_the_dtype(monkeypatch, failure):
+    """No silent fall-back to float32: an error, or an output in another dtype, stops the check naming both."""
+    def conditioning(cfg, model, img):
+        if failure == "raises":
+            raise RuntimeError("expected scalar type Double but found Float")
+        return model(img).float()
+
+    monkeypatch.setattr(highsym_equal, "build", lambda cfg: torch.nn.Sequential(torch.nn.Conv2d(3, 2, 3),
+                                                                               torch.nn.BatchNorm2d(2)))
+    monkeypatch.setattr(highsym_equal, "images", lambda cfg, split, indices: torch.rand(len(indices), 3, 8, 8))
+    monkeypatch.setattr(highsym_equal, "conditioning", conditioning)
+    cfg = parse_args(highsym_equal.solo_flags("dit", "/nonexistent", NO_DOWNLOAD))
+    cfg.device = torch.device("cpu")
+    with pytest.raises(RuntimeError, match="dit_flow in float64"):
+        highsym_equal.one_process(cfg, 4, "train", "float64")
+
+
+@needs_open3d
+@pytest.mark.parametrize("model", ["i2s", "gatr_cos"])
+def test_the_conditioning_path_runs_in_float64(root, model):  # noqa: F811
+    """One process on 4 images: the output, the gradients and the BatchNorm statistics are float64."""
+    cfg = parse_args(highsym_equal.solo_flags(model, root, NO_DOWNLOAD))
+    cfg.device = torch.device("cpu")
+    w0, w, solo = highsym_equal.one_process(cfg, 4, "train", "float64")
+    assert solo["y"].dtype == torch.float64 and solo["grads"] and solo["buffers"]
+    assert {g.dtype for g in solo["grads"].values()} == {torch.float64}
+    assert {b.dtype for b in solo["buffers"].values()} == {torch.float64}
+    assert {v.dtype for v in w0.values() if v.is_floating_point()} == {torch.float32}    # W0 stays as built
 
 
 def test_the_degrees_of_a_non_finite_prediction_are_infinite():
@@ -173,7 +229,7 @@ def test_a_solo_check_with_nothing_to_compare_raises(monkeypatch, tmp_path, empt
     solo = dict(y=torch.zeros(8, 2), grads={"w": torch.ones(2)}, buffers={"bn.running_mean": torch.ones(2)})
     solo[empty] = {}
     monkeypatch.setattr(highsym_equal, "_full_fp32", lambda: None)
-    monkeypatch.setattr(highsym_equal, "one_process", lambda cfg, n, mode: ({}, torch.zeros(8, 2), solo))
+    monkeypatch.setattr(highsym_equal, "one_process", lambda cfg, n, mode, dtype: ({}, torch.zeros(8, 2), solo))
 
     def run_ranks(*args, **kwargs):
         raise AssertionError("the ranks ran")

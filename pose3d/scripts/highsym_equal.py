@@ -1,25 +1,32 @@
 """Whether a speed option of stage 2 leaves the result unchanged, on high-symmetry-PASCAL3D+.
 
-    python scripts/highsym_equal.py --check solo --models dit i2s --root <dataset> --out DIR [--ranks N] [--images 64]
+    python scripts/highsym_equal.py --check solo --models dit i2s --root <dataset> --out DIR [--ranks N] [--images 32]
     python scripts/highsym_equal.py --check predict --models i2s --option eager --root <dataset> --out DIR
 
 --check solo: layout solo trains in one process with the global batch where the recipe runs DDP with SyncBatchNorm
 over several GPUs. The claim: BatchNorm over the N images in one process gives the output, the gradient and the
-running statistics that SyncBatchNorm gives over R ranks. The model is the recipe in fp32 without compilation
+running statistics that SyncBatchNorm gives over R ranks. The model is the recipe without autocast or compilation
 (highsym_recipes.flags(model, "t4x2", n_epochs=1, speed=[]) --no-backbone_bf16 --no-gatr_compile; TF32 off), with
-weights W0 drawn once. What is compared is its `conditioning`, the deterministic part of the model through which every
-BatchNorm layer goes, computed three times:
+weights W0 drawn once in float32 and run in float64 (--dtype float64, the default; --dtype float32 for the float32
+run). In float32 the gradient cannot be judged: forward rounding is amplified in the gradient of a deep ReLU network
+(units whose sign flips). On 2 x T4 (dit, 64 images, float32) features and buffers agreed (4.6e-5, 1.5e-6) but
+grad_rel was 9.4e-3; on the CPU one process with the same batch in two orders gives grad_rel up to 8e-5 in float32 and
+about 1e-11 in float64. N is 32 by default (float64 doubles the memory, the one-process side holds all N images on one
+GPU, and the identity does not depend on the batch size). What is compared is the model's `conditioning`, the
+deterministic part of the model through which every BatchNorm layer goes, computed three times:
   one process  W0, the first N training images in dataset order, loss (y * w).sum() / N for a fixed random tensor w
   ddp          R ranks under torch.distributed.run (this script with --role rank --dir D), W0, the trainer's
                convert_sync_bn and wrap_ddp (with --ddp_find_unused: the parts of the model outside the conditioning
                get no gradient); rank r takes the images and w at [r::R], loss_r = (y_r * w_r).sum() / (N / R)
   control      the same ranks without SyncBatchNorm (--no-sync_bn), which must differ
 each in train mode (--mode eval: the running statistics, for the tests) and with torch seeded right before its forward
-(Image2Sphere draws sphere points in every forward). The ranks' output is put back in dataset order (`assemble`); the
-gradient is rank 0's after backward (DDP has averaged it), the running statistics are rank 0's BatchNorm buffers.
-One line a model:
+(Image2Sphere draws sphere points in every forward). The model is converted to --dtype after W0 is loaded (on the
+ranks after convert_sync_bn, before wrap_ddp), the images and w too; a model that cannot run in that dtype stops the
+check with an error naming the model and the dtype (no fall-back). The ranks' output is put back in dataset order
+(`assemble`); the gradient is rank 0's after backward (DDP has averaged it), the running statistics are rank 0's
+BatchNorm buffers. One line a model:
 
-    EQUAL check=solo model=dit ranks=2 images=64 feature_rel=.. grad_rel=.. buffer_rel=.. control_feature_rel=.. ok=True
+    EQUAL check=solo model=dit ranks=2 images=32 dtype=float64 feature_rel=.. grad_rel=.. buffer_rel=.. control_feature_rel=.. ok=True
 
 feature_rel = rel(one process, ddp) of the outputs, grad_rel of the gradients, buffer_rel the largest rel over the
 BatchNorm buffers, control_feature_rel = rel(one process, control) of the outputs; ok when the first three are at most
@@ -51,6 +58,7 @@ Both checks print their lines, rewrite <out>/equal.json (a list of dicts) after 
 line: flags added to the recipe of both sides (the tests' --no-pretrained_backbone).
 """
 import argparse
+import contextlib
 import math
 import os
 import subprocess
@@ -75,7 +83,8 @@ CHECKS = ("solo", "predict")
 ACCEL = "t4x2"                                              # the hardware of the recipe (highsym_recipes.CHOICE)
 SEED = 0
 FP32 = ["--no-backbone_bf16", "--no-gatr_compile"]          # check solo: the recipe without autocast or compilation
-IMAGES = {"solo": 64, "predict": 256}                       # the global batch; the images predicted
+IMAGES = {"solo": 32, "predict": 256}           # solo: one GPU holds all of them in float64; predict: images predicted
+DTYPES = ("float64", "float32")                             # check solo: the first is the default
 BATCH = 64                                                  # check predict: images a predict
 TOLERANCE = 1e-3                    # solo: feature_rel, grad_rel, buffer_rel at most this, control_feature_rel above
 MAX_ABS = 1e-3                      # predict without autocast: rotation-matrix entries
@@ -83,8 +92,8 @@ MEDIAN_DEG = 0.1                    # predict under autocast
 FILL_STD = 0.02                     # predict: the noise put into the reference's parameters that are entirely zero
 IMAGE_DEPENDENT = 1e-6              # predict: image_dependent when rolling the batches moves a prediction more (max abs)
 FLOWS = ("clifford_flow", "dit_flow")                       # their predict draws samples
-LINE = {"solo": ("check", "model", "ranks", "images", "feature_rel", "grad_rel", "buffer_rel", "control_feature_rel",
-                 "ok"),
+LINE = {"solo": ("check", "model", "ranks", "images", "dtype", "feature_rel", "grad_rel", "buffer_rel",
+                 "control_feature_rel", "ok"),
         "predict": ("check", "model", "option", "images", "filled", "image_dependent", "feature_rel", "median_deg",
                     "max_deg", "max_abs", "ok")}
 TAIL = 30                                                   # log lines in the error of failed ranks
@@ -185,7 +194,7 @@ def _paths(root) -> list[str]:
 
 
 def solo_flags(model: str, root, extra=()) -> list[str]:
-    """The trainer flags of both sides of check solo: the recipe in fp32 without compilation."""
+    """The trainer flags of both sides of check solo: the recipe without autocast or compilation."""
     return [*_paths(root), *flags(model, ACCEL, n_epochs=1, speed=[]), *FP32, *extra]
 
 
@@ -205,26 +214,51 @@ def _free_gpu() -> None:
         torch.cuda.empty_cache()
 
 
-def one_process(cfg, n: int, mode: str):
-    """The one-process side of check solo: (W0, w, dict(y, grads, buffers)), all on the CPU."""
+def to_dtype(model, dtype: str):
+    """`model` with its floating-point parameters and buffers in `dtype` (float64: .double(), float32: .float())."""
+    return model.double() if dtype == "float64" else model.float()
+
+
+@contextlib.contextmanager
+def _naming(model: str, dtype: str):
+    """Any error inside is raised again as a RuntimeError naming the model and the dtype: a module of the conditioning
+    that cannot run in `dtype` stops the check, with no fall-back to float32."""
+    try:
+        yield
+    except Exception as e:
+        raise RuntimeError(f"{model} in {dtype}: {type(e).__name__}: {e}") from e
+
+
+def _require_dtype(y: torch.Tensor, dtype: str) -> None:
+    if y.dtype != getattr(torch, dtype):
+        raise TypeError(f"the conditioning returned {y.dtype}, not {dtype}")
+
+
+def one_process(cfg, n: int, mode: str, dtype: str = "float64"):
+    """The one-process side of check solo: (W0 as built, w (float32), dict(y, grads, buffers) in `dtype`), all on the
+    CPU. The model runs in `dtype` from W0 on, the images and w too; an error names the model and the dtype."""
     torch.manual_seed(SEED)
     model = build(cfg)
     w0 = {key: value.detach().clone() for key, value in model.state_dict().items()}
-    model.to(cfg.device).train(mode == "train")
-    img = images(cfg, "train", range(n)).to(cfg.device)
-    torch.manual_seed(SEED)
-    y = conditioning(cfg, model, img)
-    w = torch.randn(y.shape, generator=torch.Generator().manual_seed(SEED))
-    ((y * w.to(y.device)).sum() / n).backward()
+    model.to(cfg.device)
+    img = images(cfg, "train", range(n)).to(cfg.device, getattr(torch, dtype))
+    with _naming(cfg.model.name, dtype):
+        to_dtype(model, dtype).train(mode == "train")
+        torch.manual_seed(SEED)
+        y = conditioning(cfg, model, img)
+        _require_dtype(y, dtype)
+        w = torch.randn(y.shape, generator=torch.Generator().manual_seed(SEED))
+        ((y * w.to(y.device, y.dtype)).sum() / n).backward()
     return w0, w, dict(y=y.detach().cpu(), grads=grads(model), buffers=bn_buffers(model))
 
 
-def run_ranks(model: str, root, ranks: int, n: int, mode: str, sync: bool, extra, d: Path, log: Path) -> list[dict]:
+def run_ranks(model: str, root, ranks: int, n: int, mode: str, sync: bool, extra, d: Path, log: Path,
+              dtype: str = "float64") -> list[dict]:
     """The ranks of check solo (this script with --role rank) on W0 and w in `d`; what each rank saved there.
     RuntimeError with the end of the log when they fail."""
     cmd = [sys.executable, "-m", "torch.distributed.run", "--standalone", f"--nproc_per_node={ranks}",
            str(Path(__file__).resolve()), "--role", "rank", "--dir", str(d), "--models", model, "--root", str(root),
-           "--images", str(n), "--mode", mode, *([] if sync else ["--no_sync"]), "--extra", *extra]
+           "--images", str(n), "--mode", mode, "--dtype", dtype, *([] if sync else ["--no_sync"]), "--extra", *extra]
     env = dict(os.environ)
     env.setdefault("OMP_NUM_THREADS", str(max(1, (os.cpu_count() or 1) // ranks)))
     with open(log, "w") as f:
@@ -237,13 +271,13 @@ def run_ranks(model: str, root, ranks: int, n: int, mode: str, sync: bool, extra
 
 
 def check_solo(model: str, root, out: Path, ranks: int, n: int, mode: str = "train", no_sync: bool = False,
-               extra=()) -> dict:
+               extra=(), dtype: str = "float64") -> dict:
     """The row of check solo for `model` (the module's docstring). ValueError, before the ranks run, when one process
     leaves no gradient or no BatchNorm running statistics to compare (grad_rel and buffer_rel would be 0)."""
     cfg = parse_args(solo_flags(model, root, extra))
     distributed.setup(cfg)                          # outside torchrun: only the device
     _full_fp32()
-    w0, w, solo = one_process(cfg, n, mode)
+    w0, w, solo = one_process(cfg, n, mode, dtype)
     if not solo["grads"]:
         raise ValueError(f"{model}: no parameter has a gradient after backward in one process: nothing to compare")
     if not solo["buffers"]:
@@ -256,9 +290,11 @@ def check_solo(model: str, root, out: Path, ranks: int, n: int, mode: str = "tra
             d.mkdir()
             torch.save(w0, d / "w0.pt")
             torch.save(w, d / "w.pt")
-            runs[run] = run_ranks(model, root, ranks, n, mode, sync, extra, d, out / f"equal_solo_{model}_{run}.log")
+            runs[run] = run_ranks(model, root, ranks, n, mode, sync, extra, d, out / f"equal_solo_{model}_{run}.log",
+                                  dtype)
     ddp = runs["ddp"]
-    row = dict(check="solo", model=model, ranks=ranks, images=n, mode=mode, sync=not no_sync, device=str(cfg.device),
+    row = dict(check="solo", model=model, ranks=ranks, images=n, dtype=dtype, mode=mode, sync=not no_sync,
+               device=str(cfg.device),
                feature_rel=rel(solo["y"], assemble([part["y"] for part in ddp])),
                grad_rel=grad_rel(solo["grads"], ddp[0]["grads"]),
                buffer_rel=buffer_rel(solo["buffers"], ddp[0]["buffers"]),
@@ -283,14 +319,18 @@ def rank_main(a) -> None:
     model.load_state_dict(torch.load(d / "w0.pt", weights_only=True))
     model.to(cfg.device)
     model = distributed.convert_sync_bn(model, cfg)
-    model.train(a.mode == "train")
+    with _naming(cfg.model.name, a.dtype):
+        to_dtype(model, a.dtype).train(a.mode == "train")
     net = distributed.wrap_ddp(Conditioning(cfg, model), cfg)
     r, n_ranks = cfg.rank, cfg.world_size
-    img = images(cfg, "train", range(a.images)[r::n_ranks]).to(cfg.device)
-    w = torch.load(d / "w.pt", weights_only=True)[r::n_ranks].to(cfg.device)
-    torch.manual_seed(SEED)
-    y = net(img)
-    ((y * w).sum() / (a.images / n_ranks)).backward()
+    real = getattr(torch, a.dtype)
+    img = images(cfg, "train", range(a.images)[r::n_ranks]).to(cfg.device, real)
+    w = torch.load(d / "w.pt", weights_only=True)[r::n_ranks].to(cfg.device, real)
+    with _naming(cfg.model.name, a.dtype):
+        torch.manual_seed(SEED)
+        y = net(img)
+        _require_dtype(y, a.dtype)
+        ((y * w).sum() / (a.images / n_ranks)).backward()
     saved = dict(y=y.detach().cpu())
     if r == 0:
         saved.update(grads=grads(model), buffers=bn_buffers(model))
@@ -464,6 +504,7 @@ def main(argv=None):
     ap.add_argument("--option", choices=list(OPTIONS), help="predict: the option (highsym_bench.OPTIONS)")
     ap.add_argument("--mode", choices=("train", "eval"), default="train", help="solo: the mode of the model")
     ap.add_argument("--no_sync", action="store_true", help="solo: the ddp ranks without SyncBatchNorm too")
+    ap.add_argument("--dtype", choices=DTYPES, default=DTYPES[0], help="solo: the dtype both sides run in")
     ap.add_argument("--role", choices=("main", "rank"), default="main",
                     help="rank: one rank of check solo, started by the main role under torch.distributed.run")
     ap.add_argument("--dir", help="--role rank: W0 and w, and what the rank saves")
@@ -493,7 +534,7 @@ def main(argv=None):
     rows = []
     for model in a.models:
         if a.check == "solo":
-            row = check_solo(model, a.root, a.out, ranks, n, a.mode, a.no_sync, a.extra)
+            row = check_solo(model, a.root, a.out, ranks, n, a.mode, a.no_sync, a.extra, a.dtype)
         else:
             row = check_predict(model, a.option, a.root, n, a.extra)
         print(line(row), flush=True)
