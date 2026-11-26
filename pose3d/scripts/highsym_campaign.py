@@ -1,6 +1,8 @@
 """The training campaign on high-symmetry-PASCAL3D+: four models, 100 epochs each, on 2 x T4 as chains of Kaggle sessions.
 
-    python3 scripts/highsym_campaign.py --state runs/highsym_train/campaign.json [--once] [--dry_run] [--only a|b]
+    $PY scripts/highsym_campaign.py --state runs/highsym_train/campaign.json [--new] [--once] [--dry_run] [--only a|b]
+
+($PY: the project's Python with PYTHONPATH=.:<the overlay>, as for the tests: the kernel generator imports torch.)
 
 Design: docs/superpowers/specs/2026-11-26-highsym-training-design.md. A session is a pack (scripts/highsym_pack.py) of
 two trainings, one per GPU, with the per-epoch checkpoint; it ends between epochs before Kaggle's 12 hours and the
@@ -604,6 +606,10 @@ def main(argv=None) -> int:
             for job in session_jobs(chain, c["progress"], MAX_HOURS):
                 print(f"  {job['name']} gpus {job['gpus']}: {' '.join(job['flags'])}")
         return 0
+    try:
+        import make_speed_kernel  # noqa: F401  (needs torch: the project's Python, see the plan's Global Constraints)
+    except ImportError as e:
+        ap.error(f"cannot import make_speed_kernel ({e}): run the campaign with the project's Python and PYTHONPATH")
     out_dir, kaggle, memo = a.state.parent, Kaggle(), {}
     try:
         lock = locked(a.state)

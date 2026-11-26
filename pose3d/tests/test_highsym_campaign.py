@@ -656,3 +656,14 @@ def test_calls_tell_the_wrapper_when_to_give_up(monkeypatch):
     monkeypatch.setattr(subprocess, "run", run)
     hc.Kaggle(kg="kg.py")._call("account3", "kernels", "status", "a/b", timeout=90)
     assert seen["env"]["KG_TIMEOUT"] == "90" and seen["timeout"] > 90      # kg.py ends the CLI itself, then we give up
+
+
+def test_starting_without_the_kernel_generator_fails_at_once(tmp_path, capsys, monkeypatch):
+    """The generator needs the project's Python (it imports torch): better an error at the start than a session that
+    stays PUSHING while the log fills with the same exception."""
+    path = tmp_path / "campaign.json"
+    hc.save_state(path, hc.new_state())
+    monkeypatch.setitem(sys.modules, "make_speed_kernel", None)        # `import make_speed_kernel` now fails
+    with pytest.raises(SystemExit):
+        hc.main(["--state", str(path), "--once"])
+    assert "make_speed_kernel" in capsys.readouterr().err
