@@ -15,7 +15,11 @@ from highsym_trial import verdict  # noqa: E402
 
 from pose3d.engine.timing import metrics_line  # noqa: E402
 
-def job(name, gpus, flags=()):
+
+TIMED = ["--step_timing", "10"]                             # the EPOCH_METRICS lines need it
+
+
+def job(name, gpus, flags=TIMED):
     return dict(name=name, gpus=list(gpus), flags=list(flags))
 
 
@@ -26,9 +30,9 @@ def job(name, gpus, flags=()):
     [job("a", [-1])],
     [job("a b", [0])],                                      # a name that is not a file name
     [job("", [0])],
-    [dict(gpus=[0], flags=[])],                             # no name
+    [dict(gpus=[0], flags=TIMED)],                          # no name
     [job("a", [])],                                         # no GPU
-    [job("a", [0], ["--x", 1])],                            # flags not strings
+    [job("a", [0], [*TIMED, "--x", 1])],                    # flags not strings
     [dict(name="a", gpus=[0], flags="--x")],                # flags not a list
 ])
 def test_check_jobs_rejects(jobs):
@@ -36,8 +40,23 @@ def test_check_jobs_rejects(jobs):
         check_jobs(jobs, 4)
 
 
+@pytest.mark.parametrize("flags", [
+    [],                                                     # no EPOCH_METRICS: `not measured` after the training
+    ["--lr", "1e-4"],
+    ["--step_timing", "0"],
+    ["--step_timing=0"],
+    ["--step_timing", "10", "--step_timing", "0"],          # the last one wins
+    ["--step_timing", "-1"],
+    ["--step_timing", "ten"],
+    ["--step_timing"],
+])
+def test_check_jobs_needs_step_timing_above_zero(flags):
+    with pytest.raises(ValueError, match="--step_timing"):
+        check_jobs([job("a", [0]), job("b", [1], flags)], 4)
+
+
 def test_check_jobs_accepts():
-    check_jobs([job("a-1", [0, 1]), job("b_2", [2], ["--lr", "1e-4"])], 4)
+    check_jobs([job("a-1", [0, 1]), job("b_2", [2], ["--lr", "1e-4", *TIMED]), job("c", [3], ["--step_timing=5"])], 4)
 
 
 def stub(monkeypatch, texts=None):
@@ -56,10 +75,11 @@ def stub(monkeypatch, texts=None):
     return calls
 
 
-def test_invalid_file_runs_nothing(tmp_path, monkeypatch):
+@pytest.mark.parametrize("bad", [[job("a", [0, 1]), job("b", [1])], [job("a", [0]), job("b", [1], [])]])
+def test_invalid_file_runs_nothing(tmp_path, monkeypatch, bad):
     calls = stub(monkeypatch)
     jobs = tmp_path / "jobs.json"
-    jobs.write_text(json.dumps([job("a", [0, 1]), job("b", [1])]))
+    jobs.write_text(json.dumps(bad))
     with pytest.raises(ValueError):
         main(["--jobs", str(jobs), "--root", "/data", "--out", str(tmp_path / "out")])
     assert calls == []
@@ -68,7 +88,8 @@ def test_invalid_file_runs_nothing(tmp_path, monkeypatch):
 def test_command_and_environment(tmp_path, monkeypatch):
     calls = stub(monkeypatch)
     jobs = tmp_path / "jobs.json"
-    jobs.write_text(json.dumps([job("a", [0]), job("b", [1], ["--num_workers", "3"]), job("c", [2, 3], ["--x"])]))
+    jobs.write_text(json.dumps([job("a", [0]), job("b", [1], [*TIMED, "--num_workers", "3"]),
+                                job("c", [2, 3], [*TIMED, "--x"])]))
     main(["--jobs", str(jobs), "--root", "/data", "--out", str(tmp_path / "out"), "--timeout", "99"])
     (call,) = calls
     assert call["fail_fast"] is False and call["timeout"] == 99
@@ -110,11 +131,11 @@ GOOD = ("noise\nEPOCH_METRICS epoch=1 train_loss=1.0 val_loss=0.9 mre=20.0\n"
 def test_pack_json(tmp_path, monkeypatch):
     stub(monkeypatch, {"a": GOOD})
     jobs = tmp_path / "jobs.json"
-    jobs.write_text(json.dumps([job("a", [0], ["--x"]), job("b", [1])]))
+    jobs.write_text(json.dumps([job("a", [0], [*TIMED, "--x"]), job("b", [1])]))
     out = tmp_path / "out"
     assert main(["--jobs", str(jobs), "--root", "/data", "--out", str(out)]) == 1
     a, b = json.loads((out / "pack.json").read_text())
-    assert (a["name"], a["gpus"], a["flags"], a["rc"], a["error"]) == ("a", [0], ["--x"], 0, None)
+    assert (a["name"], a["gpus"], a["flags"], a["rc"], a["error"]) == ("a", [0], [*TIMED, "--x"], 0, None)
     assert len(a["metrics"]) == 2 and a["metrics"][1]["val_loss"] is None and a["wall_s"] == 1.5
     assert b["rc"] == 1 and b["metrics"] == [] and b["error"] == "boom"
     assert {"epochs", "epoch_times", "startup"} <= set(a)

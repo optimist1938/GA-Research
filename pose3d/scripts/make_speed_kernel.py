@@ -24,10 +24,11 @@ kinds
           kernel asserts that every row is ok. An invocation still running after --timeout seconds (default 1800) is
           killed with its process group and its whole process tree (the DDP ranks, each in a session of its own,
           included), and the next one goes on.
-  pack    --jobs FILE --tag TAG [--timeout S]: scripts/highsym_pack.py with the jobs of FILE (embedded in the kernel;
-          checked here by highsym_pack.check_jobs for the GPUs of the accelerator); pack.json and pack_<name>.log are
-          the output, the kernel asserts that every training ended with exit code 0. --tag is needed (slug
-          hsym-pack-<accel>-<tag>).
+  pack    --jobs FILE --tag TAG --timeout S: scripts/highsym_pack.py with the jobs of FILE (embedded in the kernel;
+          checked here by highsym_pack.check_jobs for the GPUs of the accelerator: every job needs --step_timing above
+          0); pack.json and pack_<name>.log are the output, the kernel asserts that every training ended with exit
+          code 0. --tag is needed (slug hsym-pack-<accel>-<tag>), and so is --timeout, the seconds the whole pack may
+          run (the pack's own default, 1500 s, would end trainings of several epochs).
 
 The cells are make_sym_kernel.py's (CUDA and the expected GPUs, the RES monitor, the committed code as a git archive of
 HEAD, the offline wheels and the ImageNet weights) plus one of this kind; the code and the wheels are removed from the
@@ -199,7 +200,7 @@ assert all(rc == 0 for rc in codes.values()), f'highsym_equal.py exit codes {cod
 assert rows and all(r['ok'] for r in rows), 'rows not ok: ' + ', '.join(str(r) for r in rows if not r['ok'])
 '''
 
-# Preceded by COMMIT = ... and JOBS = <the jobs list>; ARGS (the header's) holds --timeout when given.
+# Preceded by COMMIT = ... and JOBS = <the jobs list>; ARGS (the header's) holds --timeout.
 PACK = '''os.chdir(P)
 from pose3d.config import parse_args
 from pose3d.datasets.highsym import find_root
@@ -261,8 +262,8 @@ def main(argv=None) -> Path:
     ap.add_argument("--steps", type=int, default=STEPS)
     ap.add_argument("--images", type=int, default=IMAGES)
     ap.add_argument("--timing_every", type=int, default=EVERY)
-    ap.add_argument("--timeout", type=float, help=f"seconds that may run: bench a configuration (default {TIMEOUT:g}), pack the whole pack, "
-                                                      f"equal one invocation (default {EQUAL_LIMIT})")
+    ap.add_argument("--timeout", type=float, help=f"seconds that may run: bench a configuration (default {TIMEOUT:g}), pack the whole pack "
+                                                      f"(required), equal one invocation (default {EQUAL_LIMIT})")
     ap.add_argument("--layout", choices=LAYOUTS, help="bench: the layout of ref (series s2-options-<model>)")
     ap.add_argument("--options", nargs="+", metavar="OPTION", help="bench: highsym_bench.OPTIONS (s2-options-<model>)")
     ap.add_argument("--only", nargs="+", metavar="NAME")
@@ -282,6 +283,9 @@ def main(argv=None) -> Path:
         ap.error("--checks is for --kind equal")
     if a.kind == "pack" and not (a.jobs and a.tag):
         ap.error("--kind pack needs --jobs and --tag (the tag is in the slug: one kernel id per pack)")
+    if a.kind == "pack" and not a.timeout:
+        ap.error(f"--kind pack needs --timeout: the seconds the whole pack may run (highsym_pack's default "
+                 f"{TIMEOUT:g} s would kill trainings of several epochs)")
     if a.kind != "pack" and a.jobs:
         ap.error("--jobs is for --kind pack")
     if a.kind == "bench" and a.only and not a.tag:
@@ -322,7 +326,7 @@ def main(argv=None) -> Path:
             check_jobs(jobs, n_gpus)
         except (OSError, ValueError) as e:       # json.JSONDecodeError is a ValueError
             ap.error(f"--jobs {a.jobs}: {e}")
-        args = ["--timeout", f"{a.timeout:g}"] if a.timeout else []
+        args = ["--timeout", f"{a.timeout:g}"]
         extra = f"JOBS = {jobs!r}\n"
     code, commit = ("", "stub") if a.code == "stub" else code_archive()
     wheels = json.loads((Path(__file__).parent / "kernel_assets" / "gatr_wheels.json").read_text())

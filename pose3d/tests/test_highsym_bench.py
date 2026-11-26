@@ -1305,9 +1305,12 @@ def test_equal_kernel_limit_defaults_to_1800(tmp_path):
     assert "LIMIT = 1800\n" in "\n".join(_kernel(tmp_path, "--kind", "equal", "--checks", "solo:dit")[1])
 
 
+TIMED = ["--step_timing", "10"]                             # a pack's jobs need it (their EPOCH_METRICS)
+
+
 @pytest.mark.parametrize("rc", [0, 1])
 def test_pack_cell_runs_the_pack_script(tmp_path, monkeypatch, rc):
-    jobs = [dict(name="a", flags=["--x"], gpus=[0])]
+    jobs = [dict(name="a", flags=[*TIMED, "--x"], gpus=[0])]
     _, cells = _kernel(tmp_path / "k", "--kind", "pack", "--jobs", _jobs_file(tmp_path, jobs), "--tag", "t",
                        "--timeout", "900")
     work = tmp_path / "working"
@@ -1335,7 +1338,7 @@ def test_pack_cell_runs_the_pack_script(tmp_path, monkeypatch, rc):
 
 
 def test_pack_kernel(tmp_path):
-    jobs = [dict(name="a", flags=["--x"], gpus=[0, 1]), dict(name="b", flags=[], gpus=[2])]
+    jobs = [dict(name="a", flags=[*TIMED, "--x"], gpus=[0, 1]), dict(name="b", flags=["--step_timing=5"], gpus=[2])]
     path = _jobs_file(tmp_path, jobs)
     meta, cells = _kernel(tmp_path / "k", "--kind", "pack", "--jobs", path, "--tag", "t1", "--timeout", "900",
                           accel="l4x4")
@@ -1348,34 +1351,35 @@ def test_pack_kernel(tmp_path):
     assert ns["JOBS"] == jobs
     assert "rmtree('/kaggle/working/GA-Research'" in src and "rmtree('/kaggle/working/wheels'" in src
     assert "assert rc == 0" in src
-    assert "--timeout" not in "\n".join(_kernel(tmp_path / "k2", "--kind", "pack", "--jobs", path, "--tag", "t", accel="l4x4")[1])
 
 
-def test_pack_kernel_refuses(tmp_path):
-    ok = [dict(name="a", flags=[], gpus=[0])]
-    overlap = [dict(name="a", flags=[], gpus=[0, 1]), dict(name="b", flags=[], gpus=[1])]
-    for jobs, tag in ((ok, None), (overlap, "t"), (ok, "t")):
-        argv = ["--kind", "pack", "--owner", "saudic", "--accel", "t4x2", "--out", str(tmp_path / "o"), "--code", "stub"]
-        if tag:
-            argv += ["--tag", tag]
-        if jobs is ok and tag:
-            argv += ["--jobs", str(tmp_path / "missing.json")]
-        else:
-            argv += ["--jobs", _jobs_file(tmp_path, jobs)]
+def test_pack_kernel_refuses(tmp_path, capsys):
+    ok = [dict(name="a", flags=TIMED, gpus=[0])]
+    overlap = [dict(name="a", flags=TIMED, gpus=[0, 1]), dict(name="b", flags=TIMED, gpus=[1])]
+    untimed = [dict(name="a", flags=TIMED, gpus=[0]), dict(name="b", flags=["--x"], gpus=[1])]  # no EPOCH_METRICS
+    common = ["--kind", "pack", "--owner", "saudic", "--accel", "t4x2", "--out", str(tmp_path / "o"), "--code", "stub"]
+    for name, jobs in (("ok", ok), ("overlap", overlap), ("untimed", untimed)):
+        (tmp_path / f"{name}.json").write_text(json.dumps(jobs))
+    for extra, why in ((["--jobs", str(tmp_path / "ok.json"), "--timeout", "900"], "--tag"),
+                       (["--jobs", str(tmp_path / "overlap.json"), "--tag", "t", "--timeout", "900"], "GPU 1"),
+                       (["--jobs", str(tmp_path / "missing.json"), "--tag", "t", "--timeout", "900"], "missing.json"),
+                       (["--jobs", str(tmp_path / "untimed.json"), "--tag", "t", "--timeout", "900"], "--step_timing"),
+                       (["--jobs", str(tmp_path / "ok.json"), "--tag", "t"], "--timeout"),        # 1500 s by default
+                       (["--tag", "t", "--timeout", "900"], "--jobs")):
         with pytest.raises(SystemExit):
-            make_speed_kernel.main(argv)
-    with pytest.raises(SystemExit):                                      # no --jobs
-        make_speed_kernel.main(["--kind", "pack", "--owner", "saudic", "--accel", "t4x2", "--out", str(tmp_path / "o"),
-                                "--code", "stub", "--tag", "t"])
+            make_speed_kernel.main([*common, *extra])
+        assert why in capsys.readouterr().err, why
     (tmp_path / "bad.json").write_text("{")
     with pytest.raises(SystemExit):
-        make_speed_kernel.main(["--kind", "pack", "--owner", "saudic", "--accel", "t4x2", "--out", str(tmp_path / "o"),
-                                "--code", "stub", "--tag", "t", "--jobs", str(tmp_path / "bad.json")])
+        make_speed_kernel.main([*common, "--tag", "t", "--timeout", "900", "--jobs", str(tmp_path / "bad.json")])
+    assert not (tmp_path / "o" / "kernel-metadata.json").exists()
 
 
-def test_new_kinds_keep_the_slug_limit(tmp_path):
+def test_new_kinds_keep_the_slug_limit(tmp_path, capsys):
     for argv in (["--kind", "equal", "--checks", "solo:dit"],
-                 ["--kind", "pack", "--jobs", _jobs_file(tmp_path, [dict(name="a", flags=[], gpus=[0])])]):
+                 ["--kind", "pack", "--jobs", _jobs_file(tmp_path, [dict(name="a", flags=TIMED, gpus=[0])]),
+                  "--timeout", "900"]):
         with pytest.raises(SystemExit):
             make_speed_kernel.main([*argv, "--tag", "x" * 40, "--owner", "saudic", "--accel", "t4x2",
                                     "--out", str(tmp_path / "o"), "--code", "stub"])
+        assert "slug" in capsys.readouterr().err

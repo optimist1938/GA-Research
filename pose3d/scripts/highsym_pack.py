@@ -4,8 +4,9 @@
 
 jobs.json is a list of {"name": str, "flags": [str], "gpus": [int]}: the trainer's flags of a training (the recipe, the
 option under test, --n_epochs, ...) and the GPUs it sees (CUDA_VISIBLE_DEVICES). A name is a file name and a run name
-([A-Za-z0-9_-]+); names are distinct, GPU sets do not overlap, GPU numbers are below the number of GPUs. All is checked
-before anything starts (`check_jobs`, which a kernel generator may import too).
+([A-Za-z0-9_-]+); names are distinct, every job's flags set --step_timing above 0 (--step_timing N or =N: the
+EPOCH_METRICS lines are printed only then), GPU sets do not overlap, GPU numbers are below the number of GPUs. All is
+checked before anything starts (`check_jobs`, which a kernel generator may import too).
 
 Each training is the bench's command (highsym_bench.TRAINER --platform=kaggle --run_name=<name> --highsym_dir=<root>
 <flags>) with --num_workers of default_workers unless the flags give one, run by highsym_bench.run_group without
@@ -41,9 +42,29 @@ def gpu_count() -> int:
     return torch.cuda.device_count()
 
 
+def step_timing(flags: list[str]):
+    """The value of the last --step_timing of `flags` (--step_timing N or --step_timing=N; the one argparse keeps), ""
+    for a --step_timing without a value, None without one."""
+    value = None
+    for i, flag in enumerate(flags):
+        if flag == "--step_timing":
+            value = flags[i + 1] if i + 1 < len(flags) else ""
+        elif flag.startswith("--step_timing="):
+            value = flag.partition("=")[2]
+    return value
+
+
+def _above_zero(value) -> bool:
+    try:
+        return int(value) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def check_jobs(jobs: list[dict], n_gpus: int) -> None:
     """ValueError unless `jobs` is a list of dict(name, flags, gpus) with distinct names ([A-Za-z0-9_-]+), a list of
-    strings as flags, and non-empty GPU lists of integers in range(n_gpus) that do not overlap."""
+    strings as flags that set --step_timing above 0 (without it the trainer prints no EPOCH_METRICS line and the trial
+    has nothing to judge), and non-empty GPU lists of integers in range(n_gpus) that do not overlap."""
     if not isinstance(jobs, list) or not jobs:
         raise ValueError("the jobs file must be a non-empty list")
     names, used = set(), {}
@@ -59,6 +80,9 @@ def check_jobs(jobs: list[dict], n_gpus: int) -> None:
         flags = j.get("flags")
         if not isinstance(flags, list) or not all(isinstance(f, str) for f in flags):
             raise ValueError(f"job {name}: flags must be a list of strings")
+        if not _above_zero(step_timing(flags)):
+            raise ValueError(f"job {name}: its flags need --step_timing above 0 (the EPOCH_METRICS lines the trial "
+                             f"reads), not {step_timing(flags)!r}")
         gpus = j.get("gpus")
         if not isinstance(gpus, list) or not gpus:
             raise ValueError(f"job {name}: gpus must be a non-empty list")
