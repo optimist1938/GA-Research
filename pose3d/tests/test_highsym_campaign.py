@@ -14,6 +14,34 @@ import highsym_recipes  # noqa: E402
 from highsym_bench import parse_log  # noqa: E402
 from highsym_pack import check_jobs  # noqa: E402
 
+
+
+REAL_CALL = hc.Kaggle._call                         # for the one test that fakes the process it starts
+
+
+@pytest.fixture(autouse=True)
+def no_real_kaggle(monkeypatch):
+    """No test of this file may reach Kaggle or build a real kernel. On 2026-11-26 two tests called hc.main before the
+    code they were written for existed (the red step), main ran a real pass and pushed a real session."""
+    def refuse(*args, **kwargs):
+        raise AssertionError("a test reached the real Kaggle wrapper or the real kernel generator")
+
+    monkeypatch.setattr(hc.Kaggle, "_call", refuse)
+    monkeypatch.setattr(hc, "make_kernel", refuse)
+
+
+def test_tests_cannot_reach_kaggle(tmp_path):
+    with pytest.raises(AssertionError, match="real Kaggle"):
+        hc.Kaggle().quota("account3")
+    with pytest.raises(AssertionError, match="real Kaggle"):
+        hc.make_kernel("someone", "hsym-pack-t4x2-x", [], 1, None, tmp_path)
+    # and main, should it get as far as a pass, only logs the refusals and pushes nothing
+    path = tmp_path / "campaign.json"
+    hc.save_state(path, hc.new_state())
+    assert hc.main(["--state", str(path), "--once"]) == 0
+    assert hc.load_state(path)["chains"]["a"]["sessions"] == []
+
+
 A, B = hc.CHAINS["a"], hc.CHAINS["b"]
 GATR, DIT, I2S, WIG, WIG1 = ("hsym_gatr_cos_t4x2_s0", "hsym_dit_t4x2_s0", "hsym_i2s_t4x2_s0", "hsym_wignerd_t4x2_s0",
                              "hsym_wignerd_t4x2_s1")
@@ -664,6 +692,7 @@ def test_calls_tell_the_wrapper_when_to_give_up(monkeypatch):
 
     import subprocess
     monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(hc.Kaggle, "_call", REAL_CALL)                # the real method, over a faked subprocess
     hc.Kaggle(kg="kg.py")._call("account3", "kernels", "status", "a/b", timeout=90)
     assert seen["env"]["KG_TIMEOUT"] == "90" and seen["timeout"] > 90      # kg.py ends the CLI itself, then we give up
 
