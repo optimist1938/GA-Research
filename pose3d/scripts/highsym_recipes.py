@@ -2,7 +2,8 @@
 
     python scripts/highsym_recipes.py <model> <accel> [--seed N] [--n_epochs N] [--layout L] [--speed FLAG ...]
 
-prints the trainer flags (without paths) as one JSON line. CHOICE holds the accepted speed options.
+--speed is the last option and takes the rest of the line (trainer flags, `--`-prefixed); `--speed` alone means
+no speed flags, no `--speed` means CHOICE. It prints the trainer flags (without paths) as one JSON line. CHOICE holds the accepted speed options.
 """
 import argparse
 import json
@@ -49,6 +50,7 @@ if __name__ == "__main__":
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--n_epochs", type=int, default=100)
     p.add_argument("--layout", choices=LAYOUTS)
-    p.add_argument("--speed", nargs="*")
+    p.add_argument("--speed", nargs=argparse.REMAINDER,
+                   help="last option: the rest of the line is the speed flags (none: an empty list)")
     a = p.parse_args()
     print(json.dumps(flags(a.model, a.accel, a.seed, a.n_epochs, a.layout, a.speed)))

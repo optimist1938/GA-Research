@@ -67,3 +67,24 @@ def test_cli():
                           "--n_epochs", "5", "--layout", "solo"], capture_output=True, text=True, check=True,
                          cwd=Path(__file__).resolve().parents[1]).stdout
     assert json.loads(out) == flags("dit", "t4x2", seed=2, n_epochs=5, layout="solo")
+
+
+def _cli(*args):
+    out = subprocess.run([sys.executable, "scripts/highsym_recipes.py", *args], capture_output=True, text=True,
+                         check=True, cwd=Path(__file__).resolve().parents[1]).stdout
+    return json.loads(out)
+
+
+def test_cli_speed_takes_trainer_flags():
+    speed = ["--torch_compile", "--backbone_fp16_fallback"]
+    assert _cli("dit", "t4x2", "--speed", *speed) == flags("dit", "t4x2", speed=speed)
+
+
+def test_cli_speed_alone_is_empty():
+    assert _cli("dit", "t4x2", "--speed") == flags("dit", "t4x2", speed=[])
+
+
+def test_cli_options_before_speed():
+    speed = ["--torch_compile"]
+    got = _cli("dit", "l4x4", "--seed", "4", "--n_epochs", "7", "--layout", "solo", "--speed", *speed)
+    assert got == flags("dit", "l4x4", seed=4, n_epochs=7, layout="solo", speed=speed)
