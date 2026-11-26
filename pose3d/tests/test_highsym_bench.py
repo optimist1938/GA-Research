@@ -981,13 +981,17 @@ def test_acceptance(ref, fp16, verdict, gain, noise):
 
 
 def test_acceptance_needs_both_runs_of_both_sides():
-    """A missing number, a failed run (its partial number) or a run left out: not measured, never one run's verdict."""
+    """A missing number, a failed run (its partial number), a run left out or one that hit dynamo's recompile limit
+    (it ran eager from there on: not the configuration named): not measured, never one run's verdict."""
     full = {"ref": 100.0, "ref_r": 101.0, "fp16": 120.0, "fp16_r": 119.0}
+    within = [dict(r, hit_recompile_limit=False) for r in _measured("s2-options-dit", full, **FP16)]
+    assert [v["verdict"] for v in highsym_bench.acceptance(within)] == ["accept"]
     for label in full:
         missing = _measured("s2-options-dit", {**full, label: None}, **FP16)
         failed = [dict(r, rc=1 if r["label"] == label else 0) for r in _measured("s2-options-dit", full, **FP16)]
         absent = [r for r in _measured("s2-options-dit", full, **FP16) if r["label"] != label]
-        for rows in (missing, failed, absent):
+        limited = [dict(r, hit_recompile_limit=r["label"] == label) for r in within]
+        for rows in (missing, failed, absent, limited):
             (got,) = highsym_bench.acceptance(rows)
             assert (got["option"], got["against"], got["verdict"]) == ("fp16", "ref", "not measured"), label
             assert got["gain"] is None and got["noise"] is None

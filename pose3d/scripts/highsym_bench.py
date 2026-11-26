@@ -81,7 +81,8 @@ fp16_eager), base and ref against themselves, and solo_alone against nothing (nu
 After a stage-2 series the acceptance rule (spec, section 6) is applied to each label X read against another label C,
 with t = 1 / img_s: gain = 1 - mean(t_X, t_X_r) / mean(t_C, t_C_r), noise = the larger of |t_X - t_X_r| /
 mean(t_X, t_X_r) and the same for C; X is accepted when gain >= 5 % and gain > noise, else rejected, and not measured
-when one of the four runs is missing, failed or has no img_s. One line each (not measured spelt not_measured there:
+when one of the four runs is missing, failed, hit dynamo's recompile limit (hit_recompile_limit: from there on it ran
+eager, not the configuration named) or has no img_s. One line each (not measured spelt not_measured there:
 one word a value), and <out>/accept.json (a list of {model, option, against, gain, noise, verdict, img_s: {X: [run,
 repeat], C: [run, repeat]}}, verdict "accept", "reject" or "not measured"):
 
@@ -752,8 +753,9 @@ def _failed(what: str, error: str) -> None:
 
 
 def _img_s_of(row):
-    """The img_s of a bench.json row when the run ended with rc 0 and measured one; else None."""
-    if row is None or row.get("rc") != 0:
+    """The img_s of a bench.json row when the run ended with rc 0, did not hit dynamo's recompile limit (from there
+    on it ran eager: not the configuration its label names) and measured one; else None."""
+    if row is None or row.get("rc") != 0 or row.get("hit_recompile_limit"):
         return None
     value = row.get("img_s")
     numeric = isinstance(value, (int, float)) and not isinstance(value, bool)
@@ -763,8 +765,8 @@ def _img_s_of(row):
 def acceptance(rows: list[dict]) -> list[dict]:
     """The verdict of the acceptance rule (the module's docstring) for each label X of the bench.json `rows` that is
     read against another label C (compare_to neither None nor X), in the order of the rows: dict(model, option=X,
-    against=C, gain, noise, verdict, img_s={X: [run, repeat], C: [run, repeat]}). A missing run, a failed one or one
-    without img_s gives `not measured` (gain and noise None)."""
+    against=C, gain, noise, verdict, img_s={X: [run, repeat], C: [run, repeat]}). A missing run, a failed one, one that
+    hit dynamo's recompile limit or one without img_s gives `not measured` (gain and noise None)."""
     runs = {(r.get("model"), r.get("label")): r for r in rows}
     repeats = {(r.get("model"), r["repeat_of"]): r for r in rows if r.get("repeat_of")}
     judged = {}
