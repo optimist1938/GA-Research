@@ -51,6 +51,7 @@ ACCEL = {**SYM_ACCEL, "rtx": ("NvidiaRtxPro6000", ["arc-prize-2026-arc-agi-3"], 
 NATIVE_BF16 = {"t4x2": False, "l4x4": True, "rtx": True}
 DATASETS = ["syfry5suvzovvakmuj/ga-research-offline-deps"]
 DATASET = "high-symmetry-pascal3d"          # <owner>/<this>: the owner's private copy
+EQUAL_LIMIT = 1800                          # seconds an invocation of highsym_equal.py may run (kind equal)
 SLUG_MAX = 50                               # Kaggle's limit on a kernel's slug
 
 # make_sym_kernel's header with this script's first two lines: its body checks CUDA (and, for a kind other than
@@ -150,9 +151,10 @@ shutil.rmtree('/kaggle/working/wheels', ignore_errors=True)
 assert rc == 0, f'highsym_bench.py exited with code {rc}'
 '''
 
-# Preceded by COMMIT = <the code archive's short commit> and INVOCATIONS = [{dir, args}, ...] (the options of
+# Preceded by COMMIT = <the code archive's short commit>, LIMIT = <seconds an invocation may run> and INVOCATIONS = [{dir, args}, ...] (the options of
 # scripts/highsym_equal.py an invocation runs with, without --root and --out).
-EQUAL = '''os.chdir(P)
+EQUAL = '''import signal
+os.chdir(P)
 from pose3d.config import parse_args
 from pose3d.datasets.highsym import find_root
 ROOT = find_root(parse_args(['--path_to_datasets=/tmp']))
@@ -161,8 +163,15 @@ for inv in INVOCATIONS:
     out = os.path.join('/kaggle/working', inv['dir'])
     cmd = [sys.executable, '-u', 'scripts/highsym_equal.py', *inv['args'], '--root', ROOT, '--out', out]
     print(' '.join(cmd), flush=True)
-    proc = subprocess.run(cmd, env={**os.environ, 'PYTHONUNBUFFERED': '1', 'POSE3D_COMMIT': COMMIT})
-    codes[inv['dir']] = proc.returncode
+    proc = subprocess.Popen(cmd, env={**os.environ, 'PYTHONUNBUFFERED': '1', 'POSE3D_COMMIT': COMMIT},
+                            start_new_session=True)   # its own process group: the ranks go with it on a timeout
+    try:
+        codes[inv['dir']] = proc.wait(timeout=LIMIT)
+    except subprocess.TimeoutExpired:
+        print(f"TIMEOUT {inv['dir']} after {LIMIT:g}s: the process group is killed", flush=True)
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+        codes[inv['dir']] = -1
     report = os.path.join(out, 'equal.json')
     if os.path.exists(report):
         with open(report) as f:
@@ -239,7 +248,8 @@ def main(argv=None) -> Path:
     ap.add_argument("--steps", type=int, default=STEPS)
     ap.add_argument("--images", type=int, default=IMAGES)
     ap.add_argument("--timing_every", type=int, default=EVERY)
-    ap.add_argument("--timeout", type=float, help=f"seconds a configuration (pack: a training) may run (bench: {TIMEOUT:g})")
+    ap.add_argument("--timeout", type=float, help=f"seconds that may run: bench a configuration (default {TIMEOUT:g}), pack the whole pack, "
+                                                      f"equal one invocation (default {EQUAL_LIMIT})")
     ap.add_argument("--layout", choices=LAYOUTS, help="bench: the layout of ref (series s2-options-<model>)")
     ap.add_argument("--options", nargs="+", metavar="OPTION", help="bench: highsym_bench.OPTIONS (s2-options-<model>)")
     ap.add_argument("--only", nargs="+", metavar="NAME")
@@ -290,7 +300,7 @@ def main(argv=None) -> Path:
         args = bench_args(a)
     elif a.kind == "equal":
         try:
-            extra = f"INVOCATIONS = {equal_invocations(a.checks, n_gpus)!r}\n"
+            extra = f"LIMIT = {a.timeout or EQUAL_LIMIT:g}\nINVOCATIONS = {equal_invocations(a.checks, n_gpus)!r}\n"
         except ValueError as e:
             ap.error(str(e))
     elif a.kind == "pack":

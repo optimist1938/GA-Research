@@ -1248,28 +1248,89 @@ def test_equal_kernel_needs_checks(tmp_path):
                                 "--code", "stub"])
 
 
-def test_equal_cell_saves_the_merged_report_then_asserts(tmp_path, monkeypatch):
-    _, cells = _kernel(tmp_path / "k", "--kind", "equal", "--checks", "solo:dit", "predict:dit:fp16")
-    working = tmp_path / "working"
-    working.mkdir()
-    calls = []
+FAKE_EQUAL = """
+import json, os, sys, time
+a = sys.argv
+out = a[a.index("--out") + 1]
+os.makedirs(out, exist_ok=True)
+if "hang" in a:                                   # a rank that never ends, and its child
+    pid = os.fork()
+    if pid == 0:
+        time.sleep(600)
+    open(os.path.join(out, "child.pid"), "w").write(str(pid))
+    time.sleep(600)
+json.dump([dict(check=os.path.basename(out), ok="bad" not in a)], open(os.path.join(out, "equal.json"), "w"))
+"""
 
-    def run(cmd, **kwargs):
-        out = Path(cmd[cmd.index("--out") + 1])
-        calls.append(cmd)
-        out.mkdir(parents=True, exist_ok=True)
-        (out / "equal.json").write_text(json.dumps([dict(check=out.name, ok=out.name != "predict-fp16")]))
-        return SimpleNamespace(returncode=0)
+
+def _run_equal_cell(tmp_path, monkeypatch, checks, limit=None):
+    argv = ["--kind", "equal", "--checks", *checks] + (["--timeout", str(limit)] if limit else [])
+    _, cells = _kernel(tmp_path / "k", *argv)
+    work, repo = tmp_path / "working", tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    work.mkdir()
+    (repo / "scripts" / "highsym_equal.py").write_text(FAKE_EQUAL)
+    monkeypatch.chdir(tmp_path)
+    ns = dict(P=str(repo), os=os, shutil=shutil, sys=sys, time=time, json=json, subprocess=subprocess)
+    cell = cells[-1].replace("/kaggle/working", str(work))
+    cell = cell.replace("find_root(parse_args(['--path_to_datasets=/tmp']))", "'/data'")
+    return cell, ns, work
+
+
+def test_equal_cell_saves_the_merged_report_then_asserts(tmp_path, monkeypatch):
+    cell, ns, work = _run_equal_cell(tmp_path, monkeypatch, ["solo:dit", "predict:dit:fp16"])
+    cell = cell.replace("'--check', 'predict'", "'--check', 'predict', 'bad'")
+    with pytest.raises(AssertionError):
+        exec(compile(cell, "equal", "exec"), ns)
+    assert [r["check"] for r in json.loads((work / "equal.json").read_text())] == ["solo", "predict-fp16"]
+
+
+def test_equal_cell_kills_a_hung_invocation_and_goes_on(tmp_path, monkeypatch):
+    cell, ns, work = _run_equal_cell(tmp_path, monkeypatch, ["solo:dit", "predict:dit:fp16", "predict:dit:eager"], limit=900)
+    assert "LIMIT = 900" in cell
+    cell = cell.replace("LIMIT = 900", "LIMIT = 2").replace("'--check', 'solo'", "'--check', 'solo', 'hang'")
+    with pytest.raises(AssertionError, match="exit codes"):
+        exec(compile(cell, "equal", "exec"), ns)
+    assert ns["codes"] == {"solo": -1, "predict-fp16": 0, "predict-eager": 0}
+    assert [r["check"] for r in json.loads((work / "equal.json").read_text())] == ["predict-fp16", "predict-eager"]
+    pid = int((work / "solo" / "child.pid").read_text())
+    assert pid > 0
+    time.sleep(0.3)
+    with pytest.raises(OSError):                                       # the whole process tree is gone
+        os.kill(pid, 0)
+
+
+def test_equal_kernel_limit_defaults_to_1800(tmp_path):
+    assert "LIMIT = 1800\n" in "\n".join(_kernel(tmp_path, "--kind", "equal", "--checks", "solo:dit")[1])
+
+
+@pytest.mark.parametrize("rc", [0, 1])
+def test_pack_cell_runs_the_pack_script(tmp_path, monkeypatch, rc):
+    jobs = [dict(name="a", flags=["--x"], gpus=[0])]
+    _, cells = _kernel(tmp_path / "k", "--kind", "pack", "--jobs", _jobs_file(tmp_path, jobs), "--tag", "t",
+                       "--timeout", "900")
+    work = tmp_path / "working"
+    work.mkdir()
+    started = []
+
+    def popen(cmd, env, **kwargs):
+        started.append((cmd, env))
+        return SimpleNamespace(stdout=iter(["line\n"]), wait=lambda: rc)
 
     monkeypatch.chdir(tmp_path)
     ns = dict(P=str(Path(highsym_bench.__file__).parents[1]), os=os, shutil=shutil, sys=sys, time=time, json=json,
-              subprocess=SimpleNamespace(run=run))
-    cell = cells[-1].replace("/kaggle/working", str(working))
+              ARGS=["--timeout", "900"],
+              subprocess=SimpleNamespace(Popen=popen, PIPE=subprocess.PIPE, STDOUT=subprocess.STDOUT))
+    cell = cells[-1].replace("/kaggle/working", str(work)).replace("/tmp/jobs.json", str(tmp_path / "jobs_in_cell.json"))
     cell = cell.replace("find_root(parse_args(['--path_to_datasets=/tmp']))", "'/data'")
-    with pytest.raises(AssertionError):
-        exec(compile(cell, "equal", "exec"), ns)
-    assert len(calls) == 2 and all(c[c.index("--root") + 1] == "/data" for c in calls)
-    assert [r["check"] for r in json.loads((working / "equal.json").read_text())] == ["solo", "predict-fp16"]
+    if rc:
+        with pytest.raises(AssertionError, match="code 1"):
+            exec(compile(cell, "pack", "exec"), ns)
+    else:
+        exec(compile(cell, "pack", "exec"), ns)
+    ((cmd, env),) = started
+    assert cmd[-6:] == ["--root", "/data", "--out", str(work), "--timeout", "900"] and "highsym_pack.py" in cmd[2]
+    assert env["POSE3D_COMMIT"] == "stub" and json.loads((tmp_path / "jobs_in_cell.json").read_text()) == jobs
 
 
 def test_pack_kernel(tmp_path):
