@@ -1211,6 +1211,33 @@ def test_bench_kernel_passes_the_layout_and_the_options(tmp_path):
     _kernel(tmp_path / "layout", "--kind", "bench", "--series", "s2-layout-dit")
 
 
+def test_bench_kernel_passes_extra_flags_to_every_configuration(tmp_path, monkeypatch, capsys):
+    """--extra is the last option of both scripts: the kernel's ARGS end with it, and the bench appends the flags to
+    every command."""
+    _, cells = _kernel(tmp_path, "--kind", "bench", "--series", "s2-layout-dit", "--only", "base", "solo", "--tag",
+                       "fp16", "--extra", "--backbone_fp16_fallback")
+    ns = {}
+    exec(next(line for line in cells[0].splitlines() if line.startswith("ARGS = ")), ns)
+    assert ns["ARGS"][-5:] == ["--only", "base", "solo", "--extra", "--backbone_fp16_fallback"]
+    capsys.readouterr()
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 2)
+    assert highsym_bench.main(["--root", "/data/hs", "--out", str(tmp_path / "o"), "--dry_run", *ns["ARGS"]]) == 0
+    lines = [line for line in capsys.readouterr().out.splitlines() if " -m pose3d " in line]
+    assert len(lines) == 3 and all(line.endswith(" --backbone_fp16_fallback") for line in lines)
+    _, plain = _kernel(tmp_path / "plain", "--kind", "bench", "--series", "s2-layout-dit", "--only", "base", "--tag", "a")
+    assert "'--extra'" not in plain[0]
+
+
+@pytest.mark.parametrize("argv,why", [
+    (["--kind", "bench", "--series", "d1", "--extra", "--no-ddp"], "--extra needs a --tag"),   # two kernels, one slug
+    (["--kind", "equal", "--checks", "solo:dit", "--tag", "t", "--extra", "--no-ddp"], "--extra are for --kind bench"),
+])
+def test_bench_kernel_extra_needs_a_tag_and_the_kind_bench(tmp_path, capsys, argv, why):
+    with pytest.raises(SystemExit):
+        make_speed_kernel.main(["--owner", "saudic", "--accel", "t4x2", "--out", str(tmp_path), "--code", "stub", *argv])
+    assert why in capsys.readouterr().err and not (tmp_path / "kernel-metadata.json").exists()
+
+
 @pytest.mark.parametrize("accel,extra", [("l4x4", ["--series", "s2-options-dit", "--options", "fp16"]),   # native bf16
                                          ("t4x2", ["--series", "s2-options-dit"]),                        # no options
                                          ("t4x2", ["--series", "s2-options-dit", "--options", "nope"]),

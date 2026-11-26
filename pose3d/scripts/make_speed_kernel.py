@@ -17,7 +17,8 @@ kinds
           slug, and --only needs one: two parts of one series pushed from one account must not share the kernel id.
           --layout {ddp,solo} and --options NAME [NAME ...] (highsym_bench.OPTIONS) go with the series s2-options-<model>;
           a series that cannot be built on the accelerator (an option that does not apply, options without that series)
-          is refused here.
+          is refused here. --extra FLAG [FLAG ...], the last option, is passed on last, as the bench's own --extra:
+          trainer flags appended to every configuration (--backbone_fp16_fallback, say); it needs a --tag too.
   equal   --checks C [C ...]: scripts/highsym_equal.py, C = solo:<model> or predict:<model>:<option>. One invocation for
           all the solo checks and one for each option of the predict checks, each into its own sub-directory of
           /kaggle/working; their equal.json lists are merged into /kaggle/working/equal.json, which is saved before the
@@ -229,7 +230,7 @@ def bench_args(a) -> list[str]:
     return ["--series", a.series, "--steps", str(a.steps), "--images", str(a.images), "--timing_every",
             str(a.timing_every), "--timeout", f"{a.timeout or TIMEOUT:g}", *(["--only", *a.only] if a.only else []),
             *(["--layout", a.layout] if a.layout else []), *(["--options", *a.options] if a.options else []),
-            *(["--synthetic"] if a.synthetic else [])]
+            *(["--synthetic"] if a.synthetic else []), *(["--extra", *a.extra] if a.extra else [])]   # --extra last
 
 
 def equal_invocations(checks: list[str], n_gpus: int) -> list[dict]:
@@ -271,12 +272,15 @@ def main(argv=None) -> Path:
     ap.add_argument("--jobs", type=Path, help="pack: the jobs file (a list of {name, flags, gpus})")
     ap.add_argument("--synthetic", action="store_true")
     ap.add_argument("--tag", help="letters, digits, dashes appended to the slug: one kernel id per part of a series "
-                                  "(needed with --only and for the kind pack)")
+                                  "(needed with --only, with --extra and for the kind pack)")
+    ap.add_argument("--extra", nargs=argparse.REMAINDER, default=[], metavar="FLAG",
+                    help="bench: trainer flags the bench appends to every configuration (its own --extra); the last "
+                         "option")
     a = ap.parse_args(argv)
     if a.kind == "bench" and not a.series:
         ap.error("--kind bench needs --series")
-    if a.kind != "bench" and (a.layout or a.options or a.only):
-        ap.error("--layout, --options and --only are for --kind bench")
+    if a.kind != "bench" and (a.layout or a.options or a.only or a.extra):
+        ap.error("--layout, --options, --only and --extra are for --kind bench")
     if a.kind == "equal" and not a.checks:
         ap.error("--kind equal needs --checks")
     if a.kind != "equal" and a.checks:
@@ -290,6 +294,8 @@ def main(argv=None) -> Path:
         ap.error("--jobs is for --kind pack")
     if a.kind == "bench" and a.only and not a.tag:
         ap.error("--only needs a --tag: two parts of one series pushed from one account would share the kernel id")
+    if a.kind == "bench" and a.extra and not a.tag:
+        ap.error("--extra needs a --tag: two kernels of one series with different flags would share the kernel id")
     if a.tag is not None and not re.fullmatch(r"[A-Za-z0-9-]+", a.tag):
         ap.error(f"--tag {a.tag!r}: letters, digits and dashes only")
 
