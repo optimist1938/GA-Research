@@ -196,18 +196,26 @@ def test_parse_log_counts_recompiles_and_keeps_the_other_lines():
     assert parse_log(text + limit)["hit_recompile_limit"] is True
 
 
+def test_parse_log_keeps_the_epoch_metrics():
+    got = parse_log("EPOCH_METRICS epoch=1 train_loss=0.5 val_loss=0.75 mre=12.25\nnoise\n"
+                    "EPOCH_METRICS epoch=2 train_loss=0.25 val_loss=0.5 mre=10.0\n")
+    assert got["metrics"] == [{"epoch": 1.0, "train_loss": 0.5, "val_loss": 0.75, "mre": 12.25},
+                              {"epoch": 2.0, "train_loss": 0.25, "val_loss": 0.5, "mre": 10.0}]
+    assert parse_log("")["metrics"] == []
+
+
 def test_summary_takes_the_second_epoch_and_the_last_evaluations():
     got = parse_log(textwrap.dedent("""\
         STEP_TIMING epoch=1 steps=150 measured=14 plain_ms=900.0 wall_ms=950.0 data_ms=9.0
         STARTUP rank_main=3.0 data=9.5 model=12.0 first_step=40.0 epoch1=200.0
         EVAL_TIMING n_samples=1 images=256 ms_per_img=3.0
-        STEP_TIMING epoch=2 steps=150 measured=14 plain_ms=200.0 wall_ms=210.0 data_ms=1.0 to_gpu_ms=2.0 backbone_ms=50.0 head_ms=60.0 backward_ms=70.0 optim_ms=20.0 other_ms=7.0
+        STEP_TIMING epoch=2 mem_mb=2048.5 steps=150 measured=14 plain_ms=200.0 wall_ms=210.0 data_ms=1.0 to_gpu_ms=2.0 backbone_ms=50.0 head_ms=60.0 backward_ms=70.0 optim_ms=20.0 other_ms=7.0
         EVAL_TIMING n_samples=1 images=256 ms_per_img=2.5
         EVAL_TIMING n_samples=32 images=256 ms_per_img=40.0
         """))
     row = summary(got)
     assert row == {"step_ms": 200.0, "data_ms": 1.0, "to_gpu_ms": 2.0, "backbone_ms": 50.0, "head_ms": 60.0,
-                   "backward_ms": 70.0, "optim_ms": 20.0, "other_ms": 7.0, "eval_ms_per_img": 2.5,
+                   "backward_ms": 70.0, "optim_ms": 20.0, "other_ms": 7.0, "mem_mb": 2048.5, "eval_ms_per_img": 2.5,
                    "final_ms_per_img": 40.0, "start_s": 40.0}
     line = highsym_bench.bench_line("dit", "base", row)
     assert line.startswith("BENCH model=dit label=base step_ms=200.000 data_ms=1.000 to_gpu_ms=2.000 ")
@@ -592,6 +600,395 @@ def test_check_preload_on_the_mini_dataset(root, tmp_path, monkeypatch, capsys, 
     assert highsym_bench.main(argv) == 0
     line = capsys.readouterr().out.splitlines()[-1]
     assert " equal=False " in line and float(line.split("max_abs_diff=")[1]) > 0
+
+
+# Stage 2: the layout and option series, groups of processes, the acceptance rule.
+
+def _by_label(rows):
+    return {c["label"]: c for c in rows}
+
+
+def test_the_layout_series():
+    """base is stage 1's recipe under DDP; solo is one process a GPU, each with the recipe's global batch."""
+    rows = configs("s2-layout-dit", 2, 150, 128, 3)
+    assert [c["label"] for c in rows] == ["base", "base_r", "solo", "solo_r", "solo_alone"]
+    by = _by_label(rows)
+    assert {label: (c["layout"], c["gpus"]) for label, c in by.items()} == {
+        "base": ("ddp", [[0, 1]]), "base_r": ("ddp", [[0, 1]]), "solo": ("solo", [[0], [1]]),
+        "solo_r": ("solo", [[0], [1]]), "solo_alone": ("solo", [[0]])}
+    assert {label: (c["repeat_of"], c["compare_to"]) for label, c in by.items()} == {
+        "base": (None, "base"), "base_r": ("base", "base"), "solo": (None, "base"), "solo_r": ("solo", "base"),
+        "solo_alone": (None, None)}                             # solo_alone is read by hand, not by the rule
+    recipe_ = configs("d2-dit", 2, 150, 128, 3)[0]["flags"]
+    assert by["base"]["flags"] == by["base_r"]["flags"] == recipe_
+    for label in ("solo", "solo_r", "solo_alone"):
+        assert by[label]["flags"] == [*recipe_, "--num_gpus", "1"]
+        cfg = parse_args(["--path_to_datasets=/tmp", *by[label]["flags"]])
+        assert cfg.train.batch_size == 64 and cfg.distributed.num_gpus == 1
+    assert [c["gpus"] for c in configs("s2-layout-dit", 4, 150, 128, 3)][2:] == [[[0], [1], [2], [3]]] * 2 + [[[0]]]
+    with pytest.raises(ValueError, match="s2-layout-dit"):
+        configs("s2-layout-dit", 1, 150, 128, 3)
+
+
+def test_the_options_series():
+    rows = configs("s2-options-i2s", 2, 150, 128, 3, native_bf16=False, layout="solo",
+                   options=("fp16", "eager", "fp16_eager"))
+    assert [c["label"] for c in rows] == ["ref", "ref_r", "fp16", "fp16_r", "eager", "eager_r", "fp16_eager",
+                                          "fp16_eager_r"]
+    by = _by_label(rows)
+    assert {label: c["compare_to"] for label, c in by.items()} == {
+        "ref": "ref", "ref_r": "ref", "fp16": "ref", "fp16_r": "ref", "eager": "ref", "eager_r": "ref",
+        "fp16_eager": "fp16", "fp16_eager_r": "fp16"}
+    assert {label: c["repeat_of"] for label, c in by.items() if c["repeat_of"]} == {
+        "ref_r": "ref", "fp16_r": "fp16", "eager_r": "eager", "fp16_eager_r": "fp16_eager"}
+    assert all(c["layout"] == "solo" and c["gpus"] == [[0], [1]] for c in rows)
+    ref = by["ref"]["flags"]
+    assert ref == by["ref_r"]["flags"] == [*configs("d2-i2s", 2, 150, 128, 3)[0]["flags"], "--num_gpus", "1"]
+    assert by["fp16"]["flags"] == by["fp16_r"]["flags"] == [*ref, "--backbone_fp16_fallback"]
+    assert by["eager"]["flags"] == [*ref, "--autocast_only"]
+    both = parse_args(["--path_to_datasets=/tmp", *by["fp16_eager"]["flags"]]).features
+    assert both.backbone_fp16_fallback and both.autocast_only and both.torch_compile
+    # Under DDP the reference is stage 1's recipe.
+    (ddp_ref, _, p2p, _) = configs("s2-options-dit", 4, 150, 128, 3, options=("nccl_p2p",))
+    assert ddp_ref["flags"] == configs("d2-dit", 4, 150, 128, 3)[0]["flags"] and ddp_ref["gpus"] == [[0, 1, 2, 3]]
+    assert p2p["flags"] == [*ddp_ref["flags"], "--nccl_p2p"] and p2p["layout"] == "ddp"
+    assert configs("s2-options-gatr_cos", 1, 150, 128, 3, options=("preload_gpu",))[2]["flags"][-2:] == [
+        "--highsym_preload", "gpu"]
+
+
+@pytest.mark.parametrize("series,n_gpus,kwargs,name", [
+    ("s2-options-i2s", 2, dict(native_bf16=False, layout="solo", options=("fp16_eager",)), "fp16_eager"),  # no fp16
+    ("s2-options-i2s", 2, dict(native_bf16=True, options=("fp16",)), "fp16"),          # bf16 is native
+    ("s2-options-i2s", 2, dict(layout="solo", options=("nccl_p2p",)), "nccl_p2p"),     # no NCCL between processes
+    ("s2-options-i2s", 1, dict(options=("nccl_p2p",)), "nccl_p2p"),                    # one GPU
+    ("s2-options-gatr_cos", 2, dict(options=("eager",)), "eager"),                     # CliffordFlow: no autocast_only
+    ("s2-options-dit", 2, dict(options=("fp17",)), "fp17"),                            # not an option
+    ("s2-options-dit", 2, dict(options=("preload_gpu", "preload_gpu")), "preload_gpu"),     # twice
+])
+def test_an_option_that_does_not_apply_is_refused(series, n_gpus, kwargs, name):
+    with pytest.raises(ValueError, match=name):
+        configs(series, n_gpus, 150, 128, 3, **kwargs)
+
+
+def test_layout_and_options_belong_to_the_options_series():
+    for series in ("d1", "d2-dit", "s2-layout-dit"):
+        with pytest.raises(ValueError, match="options"):
+            configs(series, 2, 150, 128, 3, options=("preload_gpu",))
+        with pytest.raises(ValueError, match="layout"):
+            configs(series, 2, 150, 128, 3, layout="solo")
+    with pytest.raises(ValueError, match="needs options"):
+        configs("s2-options-dit", 2, 150, 128, 3)
+    with pytest.raises(ValueError, match="layout"):
+        configs("s2-options-dit", 2, 150, 128, 3, layout="mesh", options=("preload_gpu",))
+
+
+def test_the_options_table():
+    assert set(highsym_bench.OPTIONS) == {"fp16", "eager", "fp16_eager", "preload_gpu", "nccl_p2p"}
+    applies = {name: o["applies"] for name, o in highsym_bench.OPTIONS.items()}
+    assert applies["fp16"]("dit", False, "solo", 2) and not applies["fp16"]("dit", True, "solo", 2)
+    assert [applies["eager"](m, True, "ddp", 4) for m in MODELS] == [m != "gatr_cos" for m in MODELS]
+    assert applies["fp16_eager"]("wignerd", False, "ddp", 2) and not applies["fp16_eager"]("wignerd", True, "ddp", 2)
+    assert not applies["fp16_eager"]("gatr_cos", False, "ddp", 2)
+    assert applies["preload_gpu"]("gatr_cos", True, "solo", 1)
+    assert applies["nccl_p2p"]("dit", True, "ddp", 4) and not applies["nccl_p2p"]("dit", True, "ddp", 1)
+    assert not applies["nccl_p2p"]("dit", True, "solo", 4)
+
+
+def test_gatr_cos_skips_the_evaluations_in_stage_2():
+    for series, kwargs in (("s2-layout-{}", {}), ("s2-options-{}", dict(options=("preload_gpu",)))):
+        for c in configs(series.format("gatr_cos"), 2, 150, 128, 3, **kwargs):
+            assert parse_args(["--path_to_datasets=/tmp", *c["flags"]]).run.bench_eval == "none", c["label"]
+        assert not any("--bench_eval" in c["flags"] for c in configs(series.format("dit"), 2, 150, 128, 3, **kwargs))
+    assert not any("--bench_eval" in c["flags"] for c in configs("d2-gatr_cos", 2, 150, 128, 3))
+
+
+def _stage2(model):
+    every = ("fp16", "eager", "fp16_eager", "preload_gpu", "nccl_p2p")
+    options = [o for o in every if highsym_bench.OPTIONS[o]["applies"](model, False, "ddp", 4)]
+    return [*configs(f"s2-layout-{model}", 4, 150, 128, 3, native_bf16=False),
+            *configs(f"s2-options-{model}", 4, 150, 128, 3, native_bf16=False, options=tuple(options))]
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_every_stage_2_config_parses_and_keeps_the_protocol(model):
+    for c in _stage2(model):
+        cfg = parse_args(["--path_to_datasets=/tmp", *c["flags"]])
+        assert cfg.run.dataset == "pascal_highsym" and cfg.run.bench_steps == 150 and cfg.run.step_timing == 10
+        assert cfg.train.batch_size == 64 and cfg.train.lr == 1e-4 and cfg.train.optimizer == "adamw"
+        assert cfg.model.encoder == "resnet50" and cfg.train.n_epochs == 2 and cfg.data.num_workers == 3
+        assert c["flags"].count("--num_workers") == c["flags"].count("--batch_size") == 1, c["label"]
+        assert (cfg.distributed.num_gpus == 1) == (c["layout"] == "solo"), c["label"]
+
+
+def test_stage_1_series_are_one_ddp_process():
+    for series in ("d1", *(f"d2-{m}" for m in MODELS)):
+        for c in configs(series, 2, 150, 128, 3):
+            assert (c["layout"], c["gpus"]) == ("ddp", [[0, 1]]), (series, c["label"])
+
+
+def _python(code: str) -> list[str]:
+    return [sys.executable, "-c", textwrap.dedent(code)]
+
+
+def _jobs(tmp_path, *commands):
+    return [dict(cmd=cmd, env=dict(os.environ), log=tmp_path / f"job{k}.log", what=f"job={k}")
+            for k, cmd in enumerate(commands)]
+
+
+# Writes its own file, then waits up to 20 s for the other's: rc 0 only when the two run at the same time.
+MEET = """\
+    import os, sys, time
+    mine, other, k = sys.argv[1:]
+    print(f"STARTUP rank_main={k} t0={os.environ['POSE3D_T0']}", flush=True)
+    open(mine, "w").close()
+    deadline = time.time() + 20
+    while not os.path.exists(other) and time.time() < deadline:
+        time.sleep(0.05)
+    sys.exit(0 if os.path.exists(other) else 1)
+    """
+
+
+def test_a_group_starts_its_processes_at_once(tmp_path, capsys):
+    a, b = str(tmp_path / "a"), str(tmp_path / "b")
+    before = time.time()
+    results = highsym_bench.run_group(_jobs(tmp_path, [*_python(MEET), a, b, "0"], [*_python(MEET), b, a, "1"]), 60)
+    assert [(rc, error) for rc, error, _, _ in results] == [(0, None), (0, None)]
+    for k, (_, _, wall, text) in enumerate(results):
+        assert 0 <= wall < 30 and text.startswith(sys.executable)                       # the command, then the output
+        (startup,) = [line for line in text.splitlines() if line.startswith("STARTUP ")]
+        assert startup.startswith(f"STARTUP rank_main={k} t0=")
+        assert before <= float(startup.split("t0=")[1]) <= time.time()                 # each its own start
+    printed = capsys.readouterr().out.splitlines()
+    assert sorted(line.split()[1] for line in printed if line.startswith("STARTUP ")) == ["rank_main=0", "rank_main=1"]
+
+
+def test_with_fail_fast_one_failure_stops_the_others_with_their_trees(tmp_path):
+    pid_file = tmp_path / "grandchild.pid"
+    fail = f"""\
+        import os, sys, time
+        while not os.path.exists({str(pid_file)!r}):
+            time.sleep(0.05)
+        print("RuntimeError: CUDA out of memory", flush=True)
+        sys.exit(3)
+        """
+    hang = f"""\
+        import os, subprocess, sys, time
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True)
+        open({str(pid_file)!r} + ".tmp", "w").write(str(child.pid))
+        os.replace({str(pid_file)!r} + ".tmp", {str(pid_file)!r})
+        time.sleep(60)
+        """
+    start = time.monotonic()
+    (failed, stopped) = highsym_bench.run_group(_jobs(tmp_path, _python(fail), _python(hang)), 100, fail_fast=True)
+    assert time.monotonic() - start < 20
+    assert failed[0] == 3 and failed[1].startswith("exit code 3; last lines:") and "CUDA out of memory" in failed[1]
+    assert stopped[0] != 0 and stopped[1].startswith("stopped: job=0 failed")
+    assert _state(int(pid_file.read_text())) in ("gone", "Z")                    # its tree went with it
+
+
+def test_without_fail_fast_the_others_run_to_their_end(tmp_path):
+    rows = highsym_bench.run_group(_jobs(tmp_path, _python("import sys; sys.exit(3)"),
+                                         _python("import time; time.sleep(2)")), 100, fail_fast=False)
+    assert [row[0] for row in rows] == [3, 0] and rows[1][1] is None and rows[1][2] >= 2
+
+
+def test_a_process_that_does_not_start_stops_the_group(tmp_path):
+    start = time.monotonic()
+    (missing, stopped) = highsym_bench.run_group(
+        _jobs(tmp_path, [str(tmp_path / "no_such_program")], _python("import time; time.sleep(60)")), 100)
+    assert missing[0] is None and missing[1].startswith("FileNotFoundError") and missing[3] == ""
+    assert stopped[1].startswith("stopped: job=0 failed") and time.monotonic() - start < 20
+
+
+def test_the_timeout_of_a_group_ends_every_process(tmp_path):
+    start = time.monotonic()
+    rows = highsym_bench.run_group(_jobs(tmp_path, *[_python("import time; time.sleep(60)")] * 2), 2)
+    assert time.monotonic() - start < 20
+    assert all(rc != 0 and error.startswith("timeout after 2 s") for rc, error, _, _ in rows)
+
+
+def _recording_group(calls, step_ms=(800.0, 640.0), results=None):
+    """A run_group that records its jobs and fills each job's preload directory; process k reports step_ms[k]
+    (None: no step measured) and the peak memory 1000 + k, or returns `results` as they are."""
+    def run_group(jobs, timeout, fail_fast=True):
+        calls.append(dict(jobs=jobs, timeout=timeout, fail_fast=fail_fast))
+        for job in jobs:
+            os.makedirs(job["env"]["POSE3D_PRELOAD_DIR"], exist_ok=True)
+        if results is not None:
+            return results
+        return [(0, None, 10.0 + k, f"STEP_TIMING epoch=2 mem_mb={1000 + k} steps=150"
+                                    + ("" if step_ms[k] is None else f" plain_ms={step_ms[k]}") + "\n")
+                for k in range(len(jobs))]
+    return run_group
+
+
+def _series(tmp_path, monkeypatch, labels, **recording):
+    calls, rows = [], []
+    monkeypatch.setattr(highsym_bench, "run_group", _recording_group(calls, **recording))
+    todo = [c for c in configs("s2-layout-dit", 2, 150, 128, 3) if c["label"] in labels]
+    highsym_bench.run_series(todo, "/data/hs", tmp_path, [], 77, 2, rows, {})
+    return calls, rows
+
+
+def test_each_process_of_solo_has_its_gpu_preload_and_log(tmp_path, monkeypatch, preloads):
+    calls, rows = _series(tmp_path, monkeypatch, ("base", "solo"))
+    (base,), solo = calls[0]["jobs"], calls[1]["jobs"]
+    own = str(preloads / f"pose3d_highsym_bench_{os.getpid()}")
+    assert base["env"].get("CUDA_VISIBLE_DEVICES") == os.environ.get("CUDA_VISIBLE_DEVICES")    # as before
+    assert base["env"]["POSE3D_PRELOAD_DIR"] == own and base["log"] == tmp_path / "bench_dit_base.log"
+    assert "--run_name=bench_base" in base["cmd"] and base["what"] == "model=dit label=base"
+    assert [j["env"]["CUDA_VISIBLE_DEVICES"] for j in solo] == ["0", "1"]
+    assert [j["env"]["POSE3D_PRELOAD_DIR"] for j in solo] == [own + "_p0", own + "_p1"]
+    assert [j["log"] for j in solo] == [tmp_path / "bench_dit_solo_p0.log", tmp_path / "bench_dit_solo_p1.log"]
+    assert [[f for f in j["cmd"] if f.startswith("--run_name=")] for j in solo] == [
+        ["--run_name=bench_solo_p0"], ["--run_name=bench_solo_p1"]]
+    named = [[f for f in j["cmd"] if not f.startswith("--run_name=")] for j in (base, *solo)]
+    assert named[1] == named[2] == [*named[0], "--num_gpus", "1"]           # the same command, in one process
+    assert all(j["env"]["OMP_NUM_THREADS"] == base["env"]["OMP_NUM_THREADS"] == str(max(1, os.cpu_count() // 2))
+               for j in solo)
+    assert [c["fail_fast"] for c in calls] == [True, True] and {c["timeout"] for c in calls} == {77}
+    # Every process's preload directory is removed after its configuration; nothing else is touched.
+    assert not any(os.path.exists(own + s) for s in ("", "_p0", "_p1")) and _untouched(preloads)
+
+
+def test_the_row_of_a_group(tmp_path, monkeypatch, preloads):
+    _, (base, solo) = _series(tmp_path, monkeypatch, ("base", "solo"))
+    assert (base["layout"], base["procs"], base["img_s"], base["mem_mb"]) == ("ddp", 1, 80.0, 1000.0)
+    assert (solo["layout"], solo["procs"], solo["img_s"], solo["mem_mb"]) == ("solo", 2, 180.0, 1001.0)
+    assert [p["step_ms"] for p in solo["per_proc"]] == [800.0, 640.0] and solo["bench"]["step_ms"] == 720.0
+    assert solo["bench"]["mem_mb"] == 1000.5 and solo["bench"]["head_ms"] is None
+    assert (solo["rc"], solo["error"], solo["wall_s"]) == (0, None, 11.0)
+    assert solo["epochs"] == [{"epoch": 2.0, "mem_mb": 1000.0, "steps": 150.0, "plain_ms": 800.0}]   # process 0's
+
+
+def test_a_group_without_a_step_time_has_no_throughput(tmp_path, monkeypatch, preloads):
+    _, (solo,) = _series(tmp_path, monkeypatch, ("solo",), step_ms=(800.0, None))
+    assert solo["img_s"] is None and solo["bench"]["step_ms"] == 800.0
+
+
+def test_the_row_of_a_failed_group_names_the_process(tmp_path, monkeypatch, capsys, preloads):
+    results = [(-9, "stopped: model=dit label=solo proc=1 failed; last lines:\nepoch 1", 5.0, "epoch 1\n"),
+               (1, "exit code 1; last lines:\ntorch.OutOfMemoryError: CUDA out of memory", 4.0, "x\n")]
+    _, (solo,) = _series(tmp_path, monkeypatch, ("solo",), results=results)
+    assert solo["rc"] == 1 and solo["wall_s"] == 5.0 and solo["img_s"] is None
+    assert "proc=1 failed" in solo["error"] and "CUDA out of memory" in solo["error"]
+    printed = capsys.readouterr().out
+    assert "BENCH_FAILED model=dit label=solo rc=1: " in printed
+
+
+def test_dry_run_prints_one_line_a_process(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 2)
+    highsym_bench.main(["--series", "s2-layout-dit", "--root", "/data/hs", "--out", str(tmp_path / "o"), "--only",
+                        "base", "solo", "--dry_run"])
+    lines = [line for line in capsys.readouterr().out.splitlines() if " -m pose3d " in line]
+    assert len(lines) == 3 and not lines[0].startswith("CUDA_VISIBLE_DEVICES") and " --run_name=bench_base " in lines[0]
+    for k, line in enumerate(lines[1:]):
+        assert line.startswith(f"CUDA_VISIBLE_DEVICES={k} {sys.executable} -u -m pose3d ")
+        assert f" --run_name=bench_solo_p{k} " in line and line.endswith(" --num_gpus 1")
+    highsym_bench.main(["--series", "s2-options-i2s", "--root", "/data/hs", "--out", str(tmp_path / "o"), "--layout",
+                        "solo", "--options", "eager", "--dry_run"])
+    lines = [line for line in capsys.readouterr().out.splitlines() if " -m pose3d " in line]
+    assert len(lines) == 8 and all(line.startswith("CUDA_VISIBLE_DEVICES=") for line in lines)
+    assert [line.endswith("--num_gpus 1 --autocast_only") for line in lines] == [False] * 4 + [True] * 4
+
+
+@pytest.mark.parametrize("argv", [["--series", "s2-options-dit", "--options", "nccl_p2p", "--layout", "solo"],
+                                  ["--series", "s2-layout-dit"]])
+def test_main_refuses_a_series_it_cannot_build(tmp_path, monkeypatch, argv):
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
+    with pytest.raises(SystemExit):
+        highsym_bench.main([*argv, "--root", "/x", "--out", str(tmp_path), "--dry_run"])
+
+
+def _measured(series, img_s, **kwargs):
+    """The bench.json rows of `series` with these img_s by label, each ended with rc 0."""
+    return [dict(c, rc=0, img_s=img_s[c["label"]]) for c in configs(series, 2, 150, 128, 3, **kwargs)
+            if c["label"] in img_s]
+
+
+FP16 = dict(native_bf16=False, options=("fp16",))
+
+
+@pytest.mark.parametrize("ref,fp16,verdict,gain,noise", [
+    ((100, 101), (120, 119), "accept", 0.1590, 0.00995),
+    ((100, 100), (104, 104), "reject", 0.0385, 0.0),                # below 5 %
+    ((100, 80), (110, 110), "reject", 0.1919, 0.2222),             # the noise is larger than the gain
+])
+def test_acceptance(ref, fp16, verdict, gain, noise):
+    rows = _measured("s2-options-dit", {"ref": ref[0], "ref_r": ref[1], "fp16": fp16[0], "fp16_r": fp16[1]}, **FP16)
+    (got,) = highsym_bench.acceptance([*rows, dict(label="synthetic", model=None, rc=0)])
+    assert got == dict(model="dit", option="fp16", against="ref", gain=pytest.approx(gain, abs=1e-4),
+                       noise=pytest.approx(noise, abs=1e-4), verdict=verdict,
+                       img_s={"fp16": list(fp16), "ref": list(ref)})
+
+
+def test_acceptance_needs_both_runs_of_both_sides():
+    """A missing number, a failed run (its partial number) or a run left out: not measured, never one run's verdict."""
+    full = {"ref": 100.0, "ref_r": 101.0, "fp16": 120.0, "fp16_r": 119.0}
+    for label in full:
+        missing = _measured("s2-options-dit", {**full, label: None}, **FP16)
+        failed = [dict(r, rc=1 if r["label"] == label else 0) for r in _measured("s2-options-dit", full, **FP16)]
+        absent = [r for r in _measured("s2-options-dit", full, **FP16) if r["label"] != label]
+        for rows in (missing, failed, absent):
+            (got,) = highsym_bench.acceptance(rows)
+            assert (got["option"], got["against"], got["verdict"]) == ("fp16", "ref", "not measured"), label
+            assert got["gain"] is None and got["noise"] is None
+
+
+def test_acceptance_reads_each_option_against_its_own_reference():
+    img_s = dict(ref=100, ref_r=100, fp16=150, fp16_r=150, eager=110, eager_r=110, fp16_eager=160, fp16_eager_r=160)
+    rows = _measured("s2-options-i2s", img_s, native_bf16=False, options=("fp16", "eager", "fp16_eager"))
+    assert [(v["option"], v["against"], v["verdict"]) for v in highsym_bench.acceptance(rows)] == [
+        ("fp16", "ref", "accept"), ("eager", "ref", "accept"), ("fp16_eager", "fp16", "accept")]
+    layout = _measured("s2-layout-dit", dict(base=80, base_r=80, solo=128, solo_r=128, solo_alone=70))
+    assert [(v["option"], v["against"], v["verdict"]) for v in highsym_bench.acceptance(layout)] == [
+        ("solo", "base", "accept")]                                         # solo_alone is not judged
+    smoke = _measured("s2-layout-dit", dict(base=80, solo=128))             # --only base solo: no repeats
+    assert [(v["option"], v["verdict"]) for v in highsym_bench.acceptance(smoke)] == [("solo", "not measured")]
+
+
+# Two images of the batch a step under DDP (800 ms a step: 80 images a second), 1000 ms in one process
+# (64 + 64 = 128 a second on two GPUs); each prints the GPUs it sees.
+FAKE_LAYOUT_TRAINER = textwrap.dedent("""\
+    import os, sys
+    solo = "--num_gpus" in sys.argv
+    print("visible=" + os.environ.get("CUDA_VISIBLE_DEVICES", "all"), flush=True)
+    print(f"STEP_TIMING epoch=2 mem_mb=900.0 steps=150 plain_ms={1000.0 if solo else 800.0}", flush=True)
+    """)
+
+
+def test_a_stage_2_series_ends_with_the_acceptance(tmp_path, monkeypatch, capsys, preloads):
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 2)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda i: "Fake GPU")
+    monkeypatch.setattr(highsym_bench, "TRAINER", [sys.executable, "-c", FAKE_LAYOUT_TRAINER])
+    out = tmp_path / "out"
+    highsym_bench.main(["--series", "s2-layout-dit", "--root", str(tmp_path), "--out", str(out), "--only", "base",
+                        "base_r", "solo", "solo_r"])
+    rows = json.loads((out / "bench.json").read_text())
+    assert [(r["label"], r["layout"], r["procs"], r["img_s"], r["rc"]) for r in rows] == [
+        ("base", "ddp", 1, 80.0, 0), ("base_r", "ddp", 1, 80.0, 0), ("solo", "solo", 2, 128.0, 0),
+        ("solo_r", "solo", 2, 128.0, 0)]
+    def seen(log):
+        return [line for line in (out / log).read_text().splitlines() if line.startswith("visible=")]
+
+    assert seen("bench_dit_base.log") == ["visible=all"]
+    assert [seen(f"bench_dit_solo_p{k}.log") for k in (0, 1)] == [["visible=0"], ["visible=1"]]
+    (verdict,) = json.loads((out / "accept.json").read_text())
+    assert verdict == dict(model="dit", option="solo", against="base", gain=pytest.approx(0.375), noise=0.0,
+                           verdict="accept", img_s={"solo": [128.0, 128.0], "base": [80.0, 80.0]})
+    printed = capsys.readouterr().out.splitlines()
+    assert "ACCEPT model=dit option=solo against=base gain=0.375 noise=0.000 verdict=accept" in printed
+    assert sum(line.startswith("STEP_TIMING epoch=2 ") for line in printed) == 6       # every process's echoed
+
+
+def test_stage_1_series_have_no_acceptance(tmp_path, monkeypatch, capsys, preloads):
+    monkeypatch.setattr(highsym_bench, "TRAINER", [sys.executable, "-c", FAKE_LAYOUT_TRAINER])
+    out = tmp_path / "out"
+    highsym_bench.main(["--series", "d2-dit", "--root", str(tmp_path), "--out", str(out), "--only", "base"])
+    (row,) = json.loads((out / "bench.json").read_text())
+    assert (row["layout"], row["procs"], row["img_s"], row["mem_mb"]) == ("ddp", 1, 80.0, 900.0)
+    assert not (out / "accept.json").exists() and "ACCEPT " not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("kind,accel", [("canary", "t4x2"), ("canary", "rtx"), ("bench", "t4x2"), ("bench", "l4x4")])
