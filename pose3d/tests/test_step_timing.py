@@ -289,8 +289,9 @@ def test_trainer_prints_one_line_per_epoch(capsys, monkeypatch, root):  # noqa: 
     by_tag = {tag: [row for t, row in rows if t == tag] for tag in TAGS}
     assert len(by_tag["STEP_TIMING"]) == 3 and len(by_tag["STARTUP"]) == 1
     assert len(by_tag["COMPILED"]) >= 3
-    # Epochs 1 and 3 with one sample; the final evaluation of the EMA weights and of the last iterate with two.
-    assert [r["n_samples"] for r in by_tag["EVAL_TIMING"]] == [1, 1, 2, 2]
+    # Epochs 1 and 3 with one sample; the final evaluation with two. On this dataset it is highsym_eval's, which
+    # scores the weights the run reports (the EMA's here) once; the plain final evaluation also scored the last iterate.
+    assert [r["n_samples"] for r in by_tag["EVAL_TIMING"]] == [1, 1, 2]
 
     # Epochs 1 and 3 are evaluated (the first and the last; --eval_every 5): validation loss and the one-sample
     # evaluation. Epoch 2 is not: both are 0.

@@ -18,6 +18,8 @@ from pose3d.datasets.modelnet_points import CLASSES as MODELNET10_CLASSES
 from pose3d.datasets.symsol import SHAPE_SETS
 from pose3d.engine.likelihood import LOG_UNIFORM, symsol_log_likelihood
 from pose3d.engine.metrics import acc_at, calculate_evaluation_metrics, macro_metrics
+from pose3d.engine.highsym_eval import final_highsym_evaluation
+from pose3d.engine.highsym_eval import run_name as highsym_run_name
 from pose3d.engine.sym_eval import final_sym_evaluation, out_dir, run_name
 from pose3d.engine.timing import (TIMER, clock, compiled_line, emit, epoch_line, mark, metrics_line, peak_mem_mb,
                                   scale_line, section, startup_line)
@@ -356,6 +358,16 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
         return None
     if cfg.run.bench_eval != "all":
         return eval_model                           # a timing run: no final evaluation, nothing that follows it
+    if cfg.run.dataset == "pascal_highsym":
+        # high-symmetry-PASCAL3D+: the whole validation set scored once, with the error of every image kept by
+        # variant (engine/highsym_eval.py). The weights are saved first, so a session that dies in the evaluation
+        # loses the evaluation only (--hs_eval_only repeats it).
+        if is_main():
+            target = out_dir(cfg) / f"{highsym_run_name(cfg)}.final.pth"
+            torch.save({"model": eval_model.state_dict(), "config": cfg.to_dict()}, target)
+            print(f"HS_CHECKPOINT {target}", flush=True)
+        final_highsym_evaluation(eval_model, val_loader, cfg, run)
+        return eval_model
     if cfg.data.pascal_sym and cfg.run.dataset == "pascal":
         # The symmetrised PASCAL3D+ study scores the whole held-out set, upright and rolled: far longer than an epoch
         # for the flows. The weights are saved first, so a session that dies here loses the evaluation only

@@ -124,6 +124,19 @@ def instantiate(cfg: Config):
     return train_loader, val_loader, model, optimizer, scheduler, criterion, run
 
 
+def highsym_eval_only(model, val_loader, cfg, run):
+    """--hs_eval_only: the final evaluation of a run on high-symmetry-PASCAL3D+ from the weights it saved before its
+    own (<run_name>.final.pth), without training."""
+    from pose3d.engine.highsym_eval import final_highsym_evaluation
+
+    if cfg.run.dataset != "pascal_highsym" or not cfg.run.path_to_checkpoint:
+        raise ValueError("--hs_eval_only needs --dataset pascal_highsym and --path_to_checkpoint")
+    state = torch.load(cfg.run.path_to_checkpoint, map_location=cfg.device, weights_only=False)
+    model.load_state_dict(state["model"])
+    print(f"HS_EVAL_ONLY: weights from {cfg.run.path_to_checkpoint}", flush=True)
+    return final_highsym_evaluation(model, val_loader, cfg, run)
+
+
 def main(argv=None):
     # --step_timing's start-up clock: set by the first process, so the --ddp ranks (re-executed through torchrun with
     # this environment) count from it too.
@@ -152,6 +165,12 @@ def main(argv=None):
         faulthandler.cancel_dump_traceback_later()
         faulthandler.dump_traceback_later(1200, repeat=False)
         print(f"[rank {cfg.rank}] model built, loaders ready", flush=True)
+
+    if cfg.run.hs_eval_only:
+        highsym_eval_only(model, val_loader, cfg, run)
+        wandb_finish_run(run)
+        distributed.cleanup()
+        return
 
     if cfg.run.sym_eval_only:
         # Only the final evaluation of a --pascal_sym run, from the weights it saved before its own.
