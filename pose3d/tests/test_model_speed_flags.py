@@ -132,3 +132,27 @@ def test_freeze_unused_leaves_no_parameter_without_a_gradient(model):
     assert [n for n, p in plain.named_parameters() if p.requires_grad and p.grad is None] == ["net.feature_sphere.bias"]
     assert [n for n, p in frozen.named_parameters() if p.requires_grad and p.grad is None] == []
     assert list(plain.state_dict()) == list(frozen.state_dict())
+
+
+def test_autocast_only_flag_default_and_speed():
+    from pose3d.models import _speed
+
+    assert parse_args(["--path_to_datasets=/tmp"]).features.autocast_only is False
+
+    def speed(*flags):
+        return _speed(parse_args(["--path_to_datasets=/tmp", *flags]))
+
+    assert speed("--torch_compile", "--autocast_only") == dict(
+        compile=False, backbone_bf16=True, backbone_fp16_fallback=False)
+    assert speed("--torch_compile", "--autocast_only", "--backbone_fp16_fallback") == dict(
+        compile=False, backbone_bf16=True, backbone_fp16_fallback=True)
+    assert speed("--autocast_only") == speed()
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_autocast_only_compiles_nothing(model):
+    ref = build(["--model", model])
+    fast = build(["--model", model, "--torch_compile", "--autocast_only"])
+    assert not any(getattr(m, "_compiled_call_impl", None) is not None for m in fast.modules())
+    assert list(ref.state_dict().keys()) == list(fast.state_dict().keys())
+    assert _backbone_flags(fast) == (True, False)

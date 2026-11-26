@@ -233,6 +233,9 @@ class Features:
     # fp32 (the trainer's GradScaler is on in that case, as in fp32). Read by CliffordFlow always, by the other three
     # models with torch_compile. Not yet timed on such a GPU: off in every recipe.
     backbone_fp16_fallback: bool = False
+    # With torch_compile on dit_flow, i2s_real, wignerd: keep the backbone autocast and do not compile. Does nothing
+    # without torch_compile; CliffordFlow does not read it.
+    autocast_only: bool = False
 
     # ---- experimental (False) ---------------------------------------------------
     # With ram_memory, cache the file reads instead of augmented crops so use_warp stays

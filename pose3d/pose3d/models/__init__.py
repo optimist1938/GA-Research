@@ -90,7 +90,7 @@ def _mlp_flow(cfg: Config, algebra) -> nn.Module:
 def _speed(cfg: Config) -> dict:
     """Features.torch_compile for the models without GATr: compile + the backbone autocast, both off without it."""
     f = cfg.features
-    return dict(compile=f.torch_compile, backbone_bf16=f.torch_compile and f.backbone_bf16,
+    return dict(compile=f.torch_compile and not f.autocast_only, backbone_bf16=f.torch_compile and f.backbone_bf16,
                 backbone_fp16_fallback=f.torch_compile and f.backbone_fp16_fallback)
 
 
