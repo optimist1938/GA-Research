@@ -1180,3 +1180,140 @@ def test_canary_cell_keeps_its_report_when_a_block_fails(tmp_path, monkeypatch, 
     assert {"rows_error", "sha_error", "preload_equal_error"} <= set(report)
     assert not {"rows", "sha_ok", "preload_equal", "dataset_error"} & set(report)
     assert "CANARY {" in capsys.readouterr().out
+
+
+def _kernel(tmp_path, *argv, accel="t4x2"):
+    out = make_speed_kernel.main(["--owner", "saudic", "--accel", accel, "--out", str(tmp_path), "--code", "stub", *argv])
+    meta = json.loads((out / "kernel-metadata.json").read_text())
+    nb = json.loads((out / meta["code_file"]).read_text())
+    return meta, ["".join(c["source"]) for c in nb["cells"]]
+
+
+def _jobs_file(tmp_path, jobs):
+    path = tmp_path / "jobs.json"
+    path.write_text(json.dumps(jobs))
+    return str(path)
+
+
+def test_bench_kernel_passes_the_layout_and_the_options(tmp_path):
+    meta, cells = _kernel(tmp_path, "--kind", "bench", "--series", "s2-options-dit", "--layout", "solo",
+                          "--options", "fp16", "--tag", "a")
+    assert meta["title"] == "hsym-bench-s2-options-dit-t4x2-a"
+    assert "ARGS = " in "\n".join(cells) and "'--layout', 'solo', '--options', 'fp16'" in "\n".join(cells)
+    _, plain = _kernel(tmp_path / "plain", "--kind", "bench", "--series", "d1")
+    assert "--layout" not in "\n".join(plain) and "--options" not in "\n".join(plain)
+    _kernel(tmp_path / "layout", "--kind", "bench", "--series", "s2-layout-dit")
+
+
+@pytest.mark.parametrize("accel,extra", [("l4x4", ["--series", "s2-options-dit", "--options", "fp16"]),   # native bf16
+                                         ("t4x2", ["--series", "s2-options-dit"]),                        # no options
+                                         ("t4x2", ["--series", "s2-options-dit", "--options", "nope"]),
+                                         ("t4x2", ["--series", "d1", "--options", "fp16"]),
+                                         ("t4x2", ["--series", "d1", "--layout", "solo"])])
+def test_bench_kernel_refuses_unbuildable_series(tmp_path, capsys, accel, extra):
+    with pytest.raises(SystemExit):
+        make_speed_kernel.main(["--kind", "bench", "--owner", "saudic", "--accel", accel, "--out", str(tmp_path),
+                                "--code", "stub", *extra])
+    assert "Traceback" not in capsys.readouterr().err and not (tmp_path / "kernel-metadata.json").exists()
+
+
+def test_equal_kernel_runs_one_invocation_a_group(tmp_path):
+    meta, cells = _kernel(tmp_path, "--kind", "equal", "--checks", "solo:dit", "predict:dit:fp16", "solo:i2s",
+                          "predict:i2s:fp16", "predict:i2s:eager", accel="l4x4")
+    assert meta["title"] == "hsym-equal-l4x4" and meta["id"] == "saudic/hsym-equal-l4x4" and meta["is_private"]
+    src = "\n".join(cells)
+    compile(src, "kernel", "exec")
+    assert "INVOCATIONS = [" in src and "scripts/highsym_equal.py" in src and "equal.json" in src
+    ns = {}
+    exec(src[src.index("INVOCATIONS = ["):].split("\n", 1)[0], ns)
+    assert [(i["dir"], i["args"]) for i in ns["INVOCATIONS"]] == [
+        ("solo", ["--check", "solo", "--models", "dit", "i2s", "--ranks", "4"]),
+        ("predict-fp16", ["--check", "predict", "--models", "dit", "i2s", "--option", "fp16"]),
+        ("predict-eager", ["--check", "predict", "--models", "i2s", "--option", "eager"])]
+    assert "rmtree('/kaggle/working/GA-Research'" in src and "POSE3D_COMMIT" in src
+    assert _kernel(tmp_path / "t", "--kind", "equal", "--checks", "solo:dit", "--tag", "x")[0]["title"] == "hsym-equal-t4x2-x"
+
+
+@pytest.mark.parametrize("checks", [["solo"], ["solo:nope"], ["predict:dit"], ["predict:dit:nope"], ["other:dit"],
+                                    ["solo:dit:fp16"]])
+def test_equal_kernel_refuses_a_bad_check(tmp_path, checks):
+    with pytest.raises(SystemExit):
+        make_speed_kernel.main(["--kind", "equal", "--owner", "saudic", "--accel", "t4x2", "--out", str(tmp_path),
+                                "--code", "stub", "--checks", *checks])
+
+
+def test_equal_kernel_needs_checks(tmp_path):
+    with pytest.raises(SystemExit):
+        make_speed_kernel.main(["--kind", "equal", "--owner", "saudic", "--accel", "t4x2", "--out", str(tmp_path),
+                                "--code", "stub"])
+
+
+def test_equal_cell_saves_the_merged_report_then_asserts(tmp_path, monkeypatch):
+    _, cells = _kernel(tmp_path / "k", "--kind", "equal", "--checks", "solo:dit", "predict:dit:fp16")
+    working = tmp_path / "working"
+    working.mkdir()
+    calls = []
+
+    def run(cmd, **kwargs):
+        out = Path(cmd[cmd.index("--out") + 1])
+        calls.append(cmd)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "equal.json").write_text(json.dumps([dict(check=out.name, ok=out.name != "predict-fp16")]))
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.chdir(tmp_path)
+    ns = dict(P=str(Path(highsym_bench.__file__).parents[1]), os=os, shutil=shutil, sys=sys, time=time, json=json,
+              subprocess=SimpleNamespace(run=run))
+    cell = cells[-1].replace("/kaggle/working", str(working))
+    cell = cell.replace("find_root(parse_args(['--path_to_datasets=/tmp']))", "'/data'")
+    with pytest.raises(AssertionError):
+        exec(compile(cell, "equal", "exec"), ns)
+    assert len(calls) == 2 and all(c[c.index("--root") + 1] == "/data" for c in calls)
+    assert [r["check"] for r in json.loads((working / "equal.json").read_text())] == ["solo", "predict-fp16"]
+
+
+def test_pack_kernel(tmp_path):
+    jobs = [dict(name="a", flags=["--x"], gpus=[0, 1]), dict(name="b", flags=[], gpus=[2])]
+    path = _jobs_file(tmp_path, jobs)
+    meta, cells = _kernel(tmp_path / "k", "--kind", "pack", "--jobs", path, "--tag", "t1", "--timeout", "900",
+                          accel="l4x4")
+    assert meta["title"] == "hsym-pack-l4x4-t1" and meta["is_private"] and not meta["enable_internet"]
+    src = "\n".join(cells)
+    compile(src, "kernel", "exec")
+    assert "scripts/highsym_pack.py" in src and "pack.json" in src and "'--timeout', '900'" in src
+    ns = {}
+    exec(src[src.index("JOBS = "):].split("\n", 1)[0], ns)
+    assert ns["JOBS"] == jobs
+    assert "rmtree('/kaggle/working/GA-Research'" in src and "rmtree('/kaggle/working/wheels'" in src
+    assert "assert rc == 0" in src
+    assert "--timeout" not in "\n".join(_kernel(tmp_path / "k2", "--kind", "pack", "--jobs", path, "--tag", "t", accel="l4x4")[1])
+
+
+def test_pack_kernel_refuses(tmp_path):
+    ok = [dict(name="a", flags=[], gpus=[0])]
+    overlap = [dict(name="a", flags=[], gpus=[0, 1]), dict(name="b", flags=[], gpus=[1])]
+    for jobs, tag in ((ok, None), (overlap, "t"), (ok, "t")):
+        argv = ["--kind", "pack", "--owner", "saudic", "--accel", "t4x2", "--out", str(tmp_path / "o"), "--code", "stub"]
+        if tag:
+            argv += ["--tag", tag]
+        if jobs is ok and tag:
+            argv += ["--jobs", str(tmp_path / "missing.json")]
+        else:
+            argv += ["--jobs", _jobs_file(tmp_path, jobs)]
+        with pytest.raises(SystemExit):
+            make_speed_kernel.main(argv)
+    with pytest.raises(SystemExit):                                      # no --jobs
+        make_speed_kernel.main(["--kind", "pack", "--owner", "saudic", "--accel", "t4x2", "--out", str(tmp_path / "o"),
+                                "--code", "stub", "--tag", "t"])
+    (tmp_path / "bad.json").write_text("{")
+    with pytest.raises(SystemExit):
+        make_speed_kernel.main(["--kind", "pack", "--owner", "saudic", "--accel", "t4x2", "--out", str(tmp_path / "o"),
+                                "--code", "stub", "--tag", "t", "--jobs", str(tmp_path / "bad.json")])
+
+
+def test_new_kinds_keep_the_slug_limit(tmp_path):
+    for argv in (["--kind", "equal", "--checks", "solo:dit"],
+                 ["--kind", "pack", "--jobs", _jobs_file(tmp_path, [dict(name="a", flags=[], gpus=[0])])]):
+        with pytest.raises(SystemExit):
+            make_speed_kernel.main([*argv, "--tag", "x" * 40, "--owner", "saudic", "--accel", "t4x2",
+                                    "--out", str(tmp_path / "o"), "--code", "stub"])
