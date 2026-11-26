@@ -21,6 +21,7 @@ per image, so no medoid choice is involved): largest entry difference of the rot
 between them.
 """
 import argparse
+import inspect
 import sys
 import time
 from pathlib import Path
@@ -59,7 +60,9 @@ def _batches(n, batch, device, seed):
 
 def _predict(model, img, n_samples):
     with torch.no_grad():
-        if "n_samples" in model.predict.__code__.co_varnames:
+        # The signature, not __code__.co_varnames: predict is wrapped by torch.no_grad(), whose wrapper's names are
+        # (args, kwargs); reading those made this script time ONE sample and report it as the 32-sample medoid.
+        if "n_samples" in inspect.signature(model.predict).parameters:
             return model.predict(img, n_samples=n_samples)
         return model.predict(img)
 

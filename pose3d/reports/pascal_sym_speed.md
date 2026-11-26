@@ -1,5 +1,12 @@
 # Speed of the four recipes of the symmetrised PASCAL3D+ 10 % study
 
+> **Correction, 2026-11-26.** The "predict" columns of the synthetic tables below are NOT the 32-sample medoid for
+> the two flows (GATr-cos, DiT): `scripts/time_models.py` read `predict.__code__.co_varnames` of a method wrapped by
+> `torch.no_grad()` and so never passed `n_samples`; it timed one sample. The real 32-sample evaluation is 12 times
+> (GATr-cos) and 5 - 6 times (DiT) slower, which is the gap the section "What the real runs took" reports. The
+> training-step columns are right for one GPU without DDP; the runs used four ranks with SyncBN. Both effects are
+> measured in `reports/highsym_speed.md`, section 4. The script is fixed (tests/test_time_models.py).
+
 Measured 2026-11-23 by `scripts/time_models.py` in the Kaggle kernel `syfry5suvzovvakmuj/psym-timing-l4x4`
 (4 x NVIDIA L4, 48 CPUs, torch 2.10.0+cu128, code at 91e5378 / bb4aa6e). Synthetic batches, one GPU, no DDP: a step is
 timed at the per-GPU batch of the recipe (global batch 64 / 4 GPUs = 16 images), and prediction time per image is
