@@ -201,8 +201,9 @@ def _paths(root) -> list[str]:
 
 
 def solo_flags(model: str, root, extra=()) -> list[str]:
-    """The trainer flags of both sides of check solo: the recipe without autocast or compilation."""
-    return [*_paths(root), *flags(model, ACCEL, n_epochs=1, speed=[]), *FP32, *extra]
+    """The trainer flags of both sides of check solo: the recipe without autocast or compilation, in the layout ddp
+    whatever CHOICE says (the ranks are a DDP run; the one process is given all the images by the check itself)."""
+    return [*_paths(root), *flags(model, ACCEL, n_epochs=1, layout="ddp", speed=[]), *FP32, *extra]
 
 
 def _full_fp32() -> None:

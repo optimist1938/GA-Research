@@ -227,6 +227,13 @@ def test_a_conditioning_that_cannot_run_in_float64_names_the_model_and_the_dtype
         highsym_equal.one_process(cfg, 4, "train", "float64")
 
 
+@pytest.mark.parametrize("model", ["gatr_cos", "dit", "i2s", "wignerd"])
+def test_solo_flags_do_not_follow_the_choice(model):
+    # CHOICE["t4x2"] is `solo` (and fp16 for Wigner-D) since stage 2: the check's two sides stay the DDP recipe in fp32.
+    got = highsym_equal.solo_flags(model, "/nonexistent")
+    assert "--num_gpus" not in got and "--backbone_fp16_fallback" not in got and "--ddp" in got and "--sync_bn" in got
+
+
 @needs_open3d
 @pytest.mark.parametrize("model", ["i2s", "gatr_cos"])
 def test_the_conditioning_path_runs_in_float64(root, model):  # noqa: F811

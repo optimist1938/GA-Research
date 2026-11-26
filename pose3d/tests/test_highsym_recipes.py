@@ -24,8 +24,8 @@ def test_constants():
 
 @pytest.mark.parametrize("model,accel", CASES)
 def test_flags_match_bench_recipe(model, accel):
-    assert flags(model, accel, n_epochs=40)[:-2] == highsym_bench.recipe(model)
-    assert flags(model, accel, n_epochs=40)[-2:] == ["--seed", "0"]
+    stage1 = flags(model, accel, n_epochs=40, layout="ddp", speed=list(sym_recipes.SPEED[model]))
+    assert stage1[:-2] == highsym_bench.recipe(model) and stage1[-2:] == ["--seed", "0"]
 
 
 @pytest.mark.parametrize("model,accel", CASES)
@@ -38,10 +38,23 @@ def test_default_differs_only_in_epochs(model, accel):
 
 
 def test_solo_layout():
-    ddp, solo = flags("dit", "t4x2"), flags("dit", "t4x2", layout="solo")
+    ddp, solo = flags("dit", "t4x2", layout="ddp"), flags("dit", "t4x2", layout="solo")
     assert solo[-2:] == ["--num_gpus", "1"] and solo[:-2] == ddp
     c = parse_args(["--path_to_datasets=/tmp", *solo])
     assert c.per_gpu_batch_size == 64 and c.effective_lr == parse_args(["--path_to_datasets=/tmp", *ddp]).effective_lr
+
+
+def test_choice():
+    # 2 x T4, reports/highsym_speed.md section 7: one training per GPU for every model; the fp16 ResNet only where the
+    # short training passed the spec's rule. 4 x L4: stage 1's recipe until its part of stage 2 is measured.
+    fp16 = "--backbone_fp16_fallback"
+    for model in sym_recipes.MODELS:
+        t4, l4 = highsym_recipes.CHOICE["t4x2"][model], highsym_recipes.CHOICE["l4x4"][model]
+        assert t4["layout"] == "solo" and flags(model, "t4x2")[-2:] == ["--num_gpus", "1"]
+        assert t4["speed"] == list(sym_recipes.SPEED[model]) + ([fp16] if model == "wignerd" else [])
+        assert l4 == {"layout": "ddp", "speed": list(sym_recipes.SPEED[model])} and "--num_gpus" not in flags(model, "l4x4")
+    assert fp16 in flags("wignerd", "t4x2") and fp16 not in flags("dit", "t4x2")
+    assert parse_args(["--path_to_datasets=/tmp", *flags("wignerd", "t4x2")]).features.backbone_fp16_fallback
 
 
 def test_seed_and_name():

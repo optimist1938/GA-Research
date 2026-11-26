@@ -57,3 +57,30 @@ A 4 x L4 session: 48 CPUs, native bf16, 6 loader workers per rank by stage 1's r
 31 - 34 minutes of sessions (start and end of a session included), about 3 times wall time.
 
 Stage 1 in all: 2.15 h on 2 x T4 and 1.77 h on 4 x L4.
+
+## Stage 2 on 2 x T4 (2026-11-26)
+
+Quota at the start (07:35): account1 0.00, account2 0.00, account3 28.66, account4 22.03, account5 28.07. All kernels
+private, offline, on the pinned image; code 47e1a49 unless said. Slugs are `hsym-<...>`; every session got 2 x T4.
+
+| pushed | account | kernels | quota before → after | result |
+|---|---|---|---|---|
+| 09:05 | account3 | bench-s2-layout-dit-t4x2-smoke (code 6efc01c) | 28.66 → 28.54 | two solo processes on two GPUs, rc 0, no leftovers |
+| 09:05 | account4 | equal-t4x2-smoke (code 6efc01c) | 22.03 → 21.98 | float32: gradient differs by 9.4e-03 (rounding); the check moved to float64 |
+| 10:04 | account3 | bench-s2-layout-dit-t4x2, bench-s2-layout-gatr-cos-t4x2-main | 28.54 → 27.82 | rc 0 |
+| 10:04 | account4 | bench-s2-layout-i2s-t4x2, equal-t4x2 | 21.98 → 21.58 | rc 0; four models equal in float64 |
+| 10:04 | account5 | bench-s2-layout-wignerd-t4x2 | 28.07 → 27.75 | rc 0 |
+| 10:30 | account3 | bench-s2-options-dit-t4x2, bench-s2-options-gatr-cos-t4x2 | 27.82 → 27.28 | rc 0 |
+| 10:30 | account4 | bench-s2-options-i2s-t4x2 | 21.58 → 21.16 | rc 0 |
+| 10:30 | account5 | bench-s2-options-wignerd-t4x2 | 27.75 → 26.79 | rc 0 (session 48 min) |
+| 11:20 | account4 | pack-t4x2-fp16-dit-i2s | 21.16 → 20.82 | both trainings rc 0 |
+| 11:42 | account3 | pack-t4x2-ref-gatr, pack-t4x2-fp16-wig-gatr | 27.28 → 24.35 | rc 0 (99 and 75 min of training) |
+| 11:42 | account4 | pack-t4x2-ref-wig, pack-t4x2-ref-i2s | 20.82 → 19.41 | rc 0 |
+| 11:42 | account5 | pack-t4x2-ref-dit | 26.79 → 24.84 | rc 0; the account also ran a session that is not this work's, so this kernel is counted by its wall time: 0.75 h |
+| 13:39 | account3 | pack-t4x2-fp16-dit-i2s-s1 (code 1be20e6) | 24.35 → 24.02 | rc 0 |
+
+A push of `pack-t4x2-ref-i2s` to account5 was refused ("Maximum batch GPU session count of 2 reached"); the same jobs
+went to account4.
+
+Stage 2 on 2 x T4 in all: 9.29 h (0.17 smoke, 1.44 layout and equality, 1.92 options, 5.43 packs, 0.33 the extra
+pack). Quota at the end (14:00): account3 24.02, account4 19.41, account5 24.84.
