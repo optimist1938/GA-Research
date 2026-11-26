@@ -45,15 +45,16 @@ def test_solo_layout():
 
 
 def test_choice():
-    # 2 x T4, reports/highsym_speed.md section 7: one training per GPU for every model; the fp16 ResNet only where the
-    # short training passed the spec's rule. 4 x L4: stage 1's recipe until its part of stage 2 is measured.
+    # 2 x T4, reports/highsym_speed.md section 7: one training per GPU for every model; the fp16 ResNet for all but
+    # DiT (its short training shifts; Image2Sphere and GATr-cos by the user's decision). 4 x L4: stage 1's recipe
+    # until its part of stage 2 is measured.
     fp16 = "--backbone_fp16_fallback"
     for model in sym_recipes.MODELS:
         t4, l4 = highsym_recipes.CHOICE["t4x2"][model], highsym_recipes.CHOICE["l4x4"][model]
         assert t4["layout"] == "solo" and flags(model, "t4x2")[-2:] == ["--num_gpus", "1"]
-        assert t4["speed"] == list(sym_recipes.SPEED[model]) + ([fp16] if model == "wignerd" else [])
+        assert t4["speed"] == list(sym_recipes.SPEED[model]) + ([] if model == "dit" else [fp16])
         assert l4 == {"layout": "ddp", "speed": list(sym_recipes.SPEED[model])} and "--num_gpus" not in flags(model, "l4x4")
-    assert fp16 in flags("wignerd", "t4x2") and fp16 not in flags("dit", "t4x2")
+    assert fp16 in flags("wignerd", "t4x2") and fp16 not in flags("dit", "t4x2") and fp16 not in flags("i2s", "l4x4")
     assert parse_args(["--path_to_datasets=/tmp", *flags("wignerd", "t4x2")]).features.backbone_fp16_fallback
 
 

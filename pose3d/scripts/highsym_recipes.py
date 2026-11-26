@@ -21,13 +21,14 @@ HIGHSYM_DATA = ["--dataset", "pascal_highsym", "--no-use_warp", "--no-use_synth"
 # Changed only by measurements, each with a reference to the section of the stage-2 report that justifies it.
 CHOICE = {a: {m: {"layout": "ddp", "speed": list(SPEED[m])} for m in MODELS} for a in ACCELS}
 # 2 x T4, reports/highsym_speed.md section 7. 7.1: one training per GPU is 8 - 29 % faster than DDP + SyncBN and computes
-# the same. 7.4: the fp16 ResNet (28 - 63 % faster) passed the short training for Wigner-D only; it shifts DiT's result
-# (rejected), and for Image2Sphere and GATr-cos the spec's rule says fail on deviations that are not for the worse (the
-# user's decision: add FP16 to their lists to accept it).
+# the same. 7.4: the fp16 ResNet (28 - 63 % faster) passed the short training for Wigner-D; it shifts DiT's result
+# (rejected); for Image2Sphere and GATr-cos the spec's rule says fail on deviations that are not for the worse, and
+# the user accepted fp16 for both on 2026-11-26 (7.6).
 FP16 = "--backbone_fp16_fallback"
 for _model in MODELS:
     CHOICE["t4x2"][_model]["layout"] = "solo"
-CHOICE["t4x2"]["wignerd"]["speed"].append(FP16)
+    if _model != "dit":
+        CHOICE["t4x2"][_model]["speed"].append(FP16)
 
 
 def flags(model, accel, seed=0, n_epochs=100, layout=None, speed=None) -> list[str]:

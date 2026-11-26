@@ -374,8 +374,9 @@ from the full second epoch of the short trainings (`train_s` of a process / 2).
 | Wigner-D | 688 | 487 (466 and 540) | 211 (196) | 19.1 h → 14.0 h → 5.4 h |
 
 The hours of the last column use the full epochs (their mean), without the evaluations and the start-up; stage 3
-makes the forecast. In all, training alone: 89 quota hours at stage 1's recipe, **68 hours with what the rule
-accepts** (`solo` for all, fp16 for Wigner-D), 48 hours if fp16 is also taken for Image2Sphere and GATr-cos.
+makes the forecast. In all, training alone: 89 quota hours at stage 1's recipe, 68 hours with what the rule
+accepts (`solo` for all, fp16 for Wigner-D), **48 hours with the choice of 7.6** (fp16 also for Image2Sphere and
+GATr-cos).
 
 What the full epochs add to the bench:
 
@@ -392,14 +393,17 @@ What the full epochs add to the bench:
 
 `scripts/highsym_recipes.py`, `CHOICE["t4x2"]`:
 
-| model | layout | speed flags | status |
+| model | layout | speed flags | why |
 |---|---|---|---|
-| GATr-cos | solo | stage 1's | fp16: + 28 % of speed, rejected by the rule on one number of six, no sign of harm: **the user's decision** |
+| GATr-cos | solo | stage 1's + `--backbone_fp16_fallback` | fp16: + 28 % of speed; the rule fails on one number of six, no sign of harm; **accepted by the user, 2026-11-26** |
 | DiT | solo | stage 1's | fp16 rejected: it shifts the result |
-| Image2Sphere | solo | stage 1's | fp16: + 63 % of speed, rejected by the rule, no sign of harm in two seeds: **the user's decision** |
-| Wigner-D | solo | stage 1's + `--backbone_fp16_fallback` | fp16 accepted |
+| Image2Sphere | solo | stage 1's + `--backbone_fp16_fallback` | fp16: + 63 % of speed; the rule fails, no sign of harm in two seeds; **accepted by the user, 2026-11-26** |
+| Wigner-D | solo | stage 1's + `--backbone_fp16_fallback` | fp16 passes the rule |
 
-To take fp16 for a model, add `FP16` to its list in `CHOICE["t4x2"]`, or pass `--speed` on the command line.
+By the rule alone the list would hold fp16 for Wigner-D only (68 quota hours of training for 100 epochs of the four
+models); with the user's decision it is 48 hours against stage 1's 89. For GATr-cos the evidence is one fp16 run of
+two epochs: the first ten epochs of the real training, which the brief sets aside to check the forecast, are also
+the place to compare its curve with a fp32 one if a doubt appears.
 
 ### 7.7 Quota of stage 2 so far
 
