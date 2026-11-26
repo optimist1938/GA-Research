@@ -30,13 +30,19 @@ kinds
           0); pack.json and pack_<name>.log are the output, the kernel asserts that every training ended with exit
           code 0. --tag is needed (slug hsym-pack-<accel>-<tag>), and so is --timeout, the seconds the whole pack may
           run (the pack's own default, 1500 s, would end trainings of several epochs).
+          --resume_kernel OWNER/SLUG mounts the output of an earlier pack kernel of the same account, and a job flag
+          `@prev/<file>` (as in `--resume_from @prev/<run>.latest.pth`) becomes the path of the one file of that name
+          under /kaggle/input; no such file, or several, stops the kernel before any training starts. The two go
+          together. The output keeps what the trainings write (<run>.latest.pth, <run>.final.pth, <run>.hs_eval.npz).
 
 The cells are make_sym_kernel.py's (CUDA and the expected GPUs, the RES monitor, the committed code as a git archive of
 HEAD, the offline wheels and the ImageNet weights) plus one of this kind; the code and the wheels are removed from the
 output at the end. The dataset high-symmetry-pascal3d and the ResNet-50 weights are the owner's.
 """
 import argparse
+import inspect
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -201,8 +207,10 @@ assert all(rc == 0 for rc in codes.values()), f'highsym_equal.py exit codes {cod
 assert rows and all(r['ok'] for r in rows), 'rows not ok: ' + ', '.join(str(r) for r in rows if not r['ok'])
 '''
 
-# Preceded by COMMIT = ... and JOBS = <the jobs list>; ARGS (the header's) holds --timeout.
-PACK = '''os.chdir(P)
+# Preceded by COMMIT = ..., JOBS = <the jobs list>, PREV and the source of resolve_prev; ARGS (the header's) holds
+# --timeout.
+PACK = '''JOBS = [dict(j, flags=resolve_prev(j['flags'], '/kaggle/input')) for j in JOBS]   # before anything starts
+os.chdir(P)
 from pose3d.config import parse_args
 from pose3d.datasets.highsym import find_root
 ROOT = find_root(parse_args(['--path_to_datasets=/tmp']))
@@ -252,6 +260,25 @@ def equal_invocations(checks: list[str], n_gpus: int) -> list[dict]:
               for o, m in predict.items())]
 
 
+PREV = "@prev/"                                     # a job flag @prev/<file>: that file of the mounted earlier kernel
+
+
+def resolve_prev(flags, search):
+    """`flags` with every @prev/<file> replaced by the one file of that name under `search`. This source runs in the
+    kernel too (it uses os and PREV only)."""
+    out = []
+    for flag in flags:
+        if not flag.startswith(PREV):
+            out.append(flag)
+            continue
+        name = flag[len(PREV):]
+        found = sorted(os.path.join(d, name) for d, _, files in os.walk(search) if name in files)
+        if len(found) != 1:
+            raise FileNotFoundError(f"{flag}: expected one file {name} under {search}, found {len(found)} files: {found}")
+        out.append(found[0])
+    return out
+
+
 def main(argv=None) -> Path:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--kind", required=True, choices=["canary", "bench", "equal", "pack"])
@@ -270,6 +297,8 @@ def main(argv=None) -> Path:
     ap.add_argument("--only", nargs="+", metavar="NAME")
     ap.add_argument("--checks", nargs="+", metavar="CHECK", help="equal: solo:<model> or predict:<model>:<option>")
     ap.add_argument("--jobs", type=Path, help="pack: the jobs file (a list of {name, flags, gpus})")
+    ap.add_argument("--resume_kernel", metavar="OWNER/SLUG",
+                    help="pack: mount this kernel's output; job flags @prev/<file> become its files")
     ap.add_argument("--synthetic", action="store_true")
     ap.add_argument("--tag", help="letters, digits, dashes appended to the slug: one kernel id per part of a series "
                                   "(needed with --only, with --extra and for the kind pack)")
@@ -290,8 +319,10 @@ def main(argv=None) -> Path:
     if a.kind == "pack" and not a.timeout:
         ap.error(f"--kind pack needs --timeout: the seconds the whole pack may run (highsym_pack's default "
                  f"{TIMEOUT:g} s would kill trainings of several epochs)")
-    if a.kind != "pack" and a.jobs:
-        ap.error("--jobs is for --kind pack")
+    if a.kind != "pack" and (a.jobs or a.resume_kernel):
+        ap.error("--jobs and --resume_kernel are for --kind pack")
+    if a.resume_kernel and not re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9-]+", a.resume_kernel):
+        ap.error(f"--resume_kernel {a.resume_kernel!r}: expected OWNER/SLUG")
     if a.kind == "bench" and a.only and not a.tag:
         ap.error("--only needs a --tag: two parts of one series pushed from one account would share the kernel id")
     if a.kind == "bench" and a.extra and not a.tag:
@@ -332,8 +363,13 @@ def main(argv=None) -> Path:
             check_jobs(jobs, n_gpus)
         except (OSError, ValueError) as e:       # json.JSONDecodeError is a ValueError
             ap.error(f"--jobs {a.jobs}: {e}")
+        wants = any(f.startswith(PREV) for j in jobs for f in j["flags"])
+        if wants and not a.resume_kernel:
+            ap.error(f"a job flag starts with {PREV}: give --resume_kernel, the kernel whose output holds the file")
+        if a.resume_kernel and not wants:
+            ap.error(f"--resume_kernel without a job flag {PREV}<file>: nothing would read the mounted output")
         args = ["--timeout", f"{a.timeout:g}"]
-        extra = f"JOBS = {jobs!r}\n"
+        extra = f"JOBS = {jobs!r}\nPREV = {PREV!r}\n{inspect.getsource(resolve_prev)}\n"
     code, commit = ("", "stub") if a.code == "stub" else code_archive()
     wheels = json.loads((Path(__file__).parent / "kernel_assets" / "gatr_wheels.json").read_text())
     cells = [(BANNER + HEADER_BODY).format(title=slug, kind=a.kind, commit=commit, run=slug, n_gpus=n_gpus, gpu=gpu,
@@ -345,7 +381,8 @@ def main(argv=None) -> Path:
     meta = {"id": f"{a.owner}/{slug}", "title": slug, "code_file": f"{slug}.ipynb", "language": "python",
             "kernel_type": "notebook", "is_private": True, "enable_gpu": True, "enable_tpu": False,
             "enable_internet": False, "keywords": ["gpu"],
-            "dataset_sources": [*DATASETS, f"{a.owner}/{OWN_DEPS}", f"{a.owner}/{DATASET}"], "kernel_sources": [],
+            "dataset_sources": [*DATASETS, f"{a.owner}/{OWN_DEPS}", f"{a.owner}/{DATASET}"],
+            "kernel_sources": [a.resume_kernel] if a.resume_kernel else [],
             "competition_sources": competitions, "model_sources": [], "docker_image": IMAGE, "machine_shape": shape}
     (a.out / "kernel-metadata.json").write_text(json.dumps(meta, indent=2))
     (a.out / meta["code_file"]).write_text(json.dumps(notebook(cells)))
