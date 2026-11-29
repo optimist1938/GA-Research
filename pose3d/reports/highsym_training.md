@@ -58,6 +58,62 @@ Median error by class, degrees:
 
 10 classes: without bottle and diningtable, whose label is ambiguous by the object's own symmetry; 12 classes: all. acc@5 / 15 / 30: share of the images within that many degrees.
 
+## Symmetry-aware error
+
+A render shows the CAD model turned about the centre of its bounding box. When a rotation about that centre maps the model onto itself, several poses give the same picture and the plain error against one of them cannot be small. Here the error of such a model is the distance to the nearest pose that looks like the labelled one: for a model that every turn about one axis leaves unchanged, the angle between the predicted and the labelled direction of that axis; for a finite symmetry, the smallest error over its poses. Models without a symmetry keep the plain error. A turn counts as a symmetry when the turned surface stays within 2 % of the bounding radius of itself (about 2 px of the render); `pose3d/tools/high_sym/symmetry.py`.
+
+| CAD model | symmetry | accepted turns: largest deviation, % of the radius | smallest deviation of a refused turn, % | validation images, `orig` / `uniform` |
+|---|---|---|---|---|
+| bottle/01 | every turn about one axis | 0.2 | 18.8 | 12 / 48 |
+| bottle/02 | every turn about one axis | 0.2 | 14.7 | 15 / 60 |
+| bottle/03 | every turn about one axis | 0.2 | 23.5 | 26 / 104 |
+| bottle/04 | every turn about one axis | 0.3 | 16.7 | 18 / 72 |
+| bottle/06 | every turn about one axis | 0.2 | 16.6 | 7 / 28 |
+| diningtable/01 | 2 poses | 1.4 | 9.0 | 5 / 20 |
+| diningtable/02 | 2 poses | 1.1 | 11.6 | 0 / 0 |
+| diningtable/03 | 2 poses | 1.7 | 6.9 | 0 / 0 |
+| diningtable/05 | 2 poses | 0.1 | 16.1 | 0 / 0 |
+| diningtable/06 | every turn about one axis | 0.7 | 28.0 | 2 / 8 |
+| tvmonitor/04 | 2 poses | 1.0 | 4.5 | 9 / 36 |
+
+Without a symmetry, but close to the tolerance (smallest deviation of a refused turn): diningtable/04 2.1 %, bottle/05 2.4 %.
+
+* val-`uniform`, 12 classes, symmetry-aware: **GATr-cos is the best of the four models**. Other model minus GATr-cos, degrees, with the 95 % interval: DiT +0.85 [+0.78, +0.95]; Image2Sphere +2.18 [+2.09, +2.29]; Wigner-D +1.71 [+1.59, +1.81].
+* val-`uniform`, 10 classes, symmetry-aware: **GATr-cos is the best of the four models**. Other model minus GATr-cos, degrees, with the 95 % interval: DiT +0.87 [+0.80, +0.93]; Image2Sphere +2.27 [+2.18, +2.37]; Wigner-D +1.49 [+1.40, +1.57].
+* val-`orig`, 12 classes, symmetry-aware: **GATr-cos is the best of the four models**. Other model minus GATr-cos, degrees, with the 95 % interval: DiT +0.21 [+0.15, +0.32]; Image2Sphere +1.77 [+1.65, +1.90]; Wigner-D +0.73 [+0.65, +0.88].
+
+val-`uniform`, plain → symmetry-aware (mean of class medians, then the median of each class with a symmetric model), degrees:
+
+| model | 12 classes | 10 classes | bottle | diningtable | tvmonitor |
+|---|---|---|---|---|---|
+| GATr-cos | 10.20 → 1.11 | 1.17 → 1.17 | 72.6 → 0.6 | 38.0 → 1.0 | 1.1 → 1.1 |
+| DiT | 16.42 → 1.97 | 2.04 → 2.04 | 74.0 → 1.1 | 102.6 → 2.1 | 2.3 → 2.3 |
+| Image2Sphere | 17.56 → 3.29 | 3.45 → 3.44 | 81.8 → 2.2 | 94.5 → 2.8 | 3.6 → 3.5 |
+| Wigner-D | 12.81 → 2.82 | 2.66 → 2.66 | 75.5 → 3.5 | 51.7 → 3.7 | 2.9 → 2.9 |
+| Wigner-D (seed 1) | 13.07 → 2.69 | 2.57 → 2.57 | 77.4 → 3.3 | 53.8 → 3.3 | 2.8 → 2.8 |
+
+val-`orig`, plain → symmetry-aware (mean of class medians, then the median of each class with a symmetric model), degrees:
+
+| model | 12 classes | 10 classes | bottle | diningtable | tvmonitor |
+|---|---|---|---|---|---|
+| GATr-cos | 0.69 → 0.65 | 0.70 → 0.70 | 0.7 → 0.4 | 0.5 → 0.5 | 0.5 → 0.5 |
+| DiT | 0.94 → 0.87 | 0.91 → 0.91 | 0.9 → 0.4 | 1.2 → 0.9 | 0.7 → 0.7 |
+| Image2Sphere | 2.51 → 2.42 | 2.40 → 2.40 | 2.5 → 1.9 | 3.6 → 3.1 | 2.1 → 2.1 |
+| Wigner-D | 1.46 → 1.38 | 1.45 → 1.45 | 1.6 → 1.1 | 1.5 → 1.0 | 1.2 → 1.2 |
+| Wigner-D (seed 1) | 1.48 → 1.45 | 1.40 → 1.40 | 1.5 → 1.3 | 2.2 → 2.1 | 1.2 → 1.2 |
+
+### The second evaluation
+
+The campaign's arrays hold the error only, so the rotations come from a second evaluation of the weights each run saved before its own (`--hs_eval_only`, the same evaluation noise). The plain numbers of this section are the second evaluation's; every table above it is the campaign's.
+
+| model | main value: campaign | second evaluation | images whose error differs by more than 1° |
+|---|---|---|---|
+| GATr-cos | 1.17 | 1.17 | 1.6 % |
+| DiT | 2.05 | 2.04 | 2.1 % |
+| Image2Sphere | 3.44 | 3.45 | 39.5 % |
+| Wigner-D | 2.64 | 2.66 | 17.0 % |
+| Wigner-D (seed 1) | 2.59 | 2.57 | 17.0 % |
+
 ## Curves
 
 ![training loss and monitor error by epoch](highsym_training_curves.png)

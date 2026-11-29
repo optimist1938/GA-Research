@@ -93,6 +93,58 @@ stayed between 4,096 (one epoch of Image2Sphere) and 65,536 (the rule's threshol
   256-image arrays of the pre-launch check kernel that lay there; that directory was moved to
   `runs/highsym_evalcheck`.
 
+## Second evaluation for the symmetry-aware error (2026-11-29)
+
+The campaign's arrays hold the error of each image, not the predicted rotation, so the error that counts a model's
+own symmetry (report, section "Symmetry-aware error") needed the final evaluation again, from the weights every run
+saved before its own (`--hs_eval_only --path_to_checkpoint @prev/<run>.final.pth`, code d24ed11: the arrays now keep
+`pred` and `rot`). Arrays in `runs/highsym_reeval/<kernel>/`.
+
+| pushed | account | kernel | weights of | jobs | job time, s | quota before → after |
+|---|---|---|---|---|---|---|
+| 11:58 | account5 | `hsym-pack-t4x2-reeval-b` | `...-train-b-s03` | Image2Sphere, Wigner-D | 104 / 104 | 30.00 → 29.92 for both kernels |
+| 12:02 | account5 | `hsym-pack-t4x2-reeval-b2` | the same | the same jobs again | about 100 each | (with the row above) |
+| 12:02 | account3 | `hsym-pack-t4x2-reeval-a-dit` | `...-train-a-s04` | DiT | 383 | 2.06 → 1.13 for both kernels |
+| 12:02 | account3 | `hsym-pack-t4x2-reeval-a-gatr` | `...-train-a-s06` | GATr-cos, Wigner-D (seed 1) | 2,863 / 90 | (with the row above) |
+
+The account5 kernel went first, to try the path where the quota is plentiful; the account3 kernels followed once it
+had worked. All ended as COMPLETE with exit code 0.
+
+**The second evaluation is not the first one image by image.** Share of the 6,545 images whose plain error differs
+by more than 1° between the campaign's evaluation and the second one: GATr-cos 1.6 %, DiT 2.1 %, Wigner-D 17.0 %
+(both seeds), Image2Sphere 39.5 %. What is known:
+
+* The weights are the same: `final.pth` is written from the model object right before the campaign evaluates it.
+* It is not run-to-run noise: `reeval-b2` repeats `reeval-b` and the two agree on all but 22 (Image2Sphere) and 19
+  (Wigner-D) images to 0.1°.
+* For the two grid models the moves are one or two steps of the rotation grid (1.875°): of the 6,055 images of the
+  ten unambiguous classes, Image2Sphere has 3,993 moved by 0.1° - 4° and 131 by more; the quantiles of the error
+  agree within 0.04°, the class medians of those classes within 0.26°, the main value moves by 0.01 - 0.02°.
+* The two flows, whose output is continuous, move on few images, most of them of the symmetric models (12 of
+  GATr-cos's 105 images are in the ten unambiguous classes, 28 of DiT's 136); their main value moves by 0.00 and
+  0.01°.
+* The cause was not established. A process that has trained before it evaluates and a fresh process differ somewhere
+  in their arithmetic (my suspect, untested: the convolution algorithms cuDNN picks under `cudnn.benchmark`), and an
+  argmax over a fine grid of a smooth density turns a difference in the last digits into a neighbouring grid point.
+
+So the report keeps the campaign's evaluation for its main tables and verdict, takes the symmetry-aware section from
+the second evaluation, and shows both main values side by side.
+
+**Symmetries of the CAD models** (`python -m pose3d.tools.high_sym.symmetry`, table
+`pose3d/tools/high_sym/symmetries.json`): of the 79 models, bottle 01 - 04 and 06 and diningtable 06 are surfaces of
+revolution, diningtable 01, 02, 03, 05 and tvmonitor 04 have one half turn, 68 have none. Checks:
+
+* Renders of real models at validation poses: a pose and its symmetric equivalents differ by at most 0.7 grey levels
+  of 255 on average for every accepted symmetry; the same for a turn that is not a symmetry: bottle 05 2.3 - 3.5,
+  tvmonitor 03 25 - 32.
+* The table of the report recomputed apart from the module (the angle between the z columns of the two rotations for
+  the surfaces of revolution, the smaller of two errors for the half turns) gives the same numbers.
+* The tolerance (2 % of the bounding radius) sits between diningtable 01 (1.4 %: GATr-cos's errors on it are 11 below
+  5° and 9 above 175°, a coin) and bottle 05 (2.4 %: the networks find its pose on a third of the images). tvmonitor
+  04 is accepted at 1.0 %, yet GATr-cos has it right side up on 78 % of the images: for that model the
+  symmetry-aware error is lenient. It carries 36 of the 568 `uniform` images of its class and does not move the
+  class median.
+
 ## Checks of the results
 
 * Five runs have `<run>.hs_eval.npz` with 6,545 finite rows and the same images, classes and order.
