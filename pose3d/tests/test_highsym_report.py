@@ -160,3 +160,92 @@ def test_report_of_an_unfinished_campaign_says_so(tmp_path):
     assert hr.main(["--runs", str(tmp_path), "--out", str(out), "--bootstrap", "100"]) == 0
     text = out.read_text()
     assert "incomplete" in text and run("dit") in text
+
+
+# ---- symmetry-aware error: a second evaluation that kept the rotations (--sym_evals) ----
+
+from pose3d.tools.high_sym import symmetry as sy  # noqa: E402
+
+Z = (0.0, 0.0, 1.0)
+SYMMETRIES = {"bottle/01": dict(kind="axial", group=[np.eye(3).tolist()], axis=list(Z), flip=False, accepted=0.002,
+                                rejected=0.2),
+              "diningtable/01": dict(kind="finite", group=[np.eye(3).tolist(), sy.axis_rotation(Z, 180.0).tolist()],
+                                     axis=None, flip=False, accepted=0.014, rejected=0.09),
+              "bottle/05": dict(kind="none", group=[np.eye(3).tolist()], axis=None, flip=False, accepted=0.0,
+                                rejected=0.024)}
+
+
+def sym_arrays(scale=1.0, seed=0):
+    """arrays() with rotations. A prediction is the label turned by the image's own small angle; a bottle (model 1:
+    every turn about z) is first spun about its axis, a table (model 1: a half turn) is turned by 180 degrees on
+    every second image. So the plain error of those two classes is large and the symmetry-aware one small."""
+    a = arrays(scale, seed)
+    rng = np.random.default_rng(seed + 100)
+    n = len(a["cls"])
+    small = rng.gamma(2.0, 1.5, size=n) * scale
+    rot = np.stack([sy.axis_rotation(rng.normal(size=3), rng.uniform(0, 180)) for _ in range(n)])
+    pred = np.empty_like(rot)
+    for i in range(n):
+        own = np.eye(3)
+        if a["cls"][i] == 3:
+            own = sy.axis_rotation(Z, 40.0 + 280.0 * rng.random())
+        elif a["cls"][i] == 7 and i % 2:
+            own = sy.axis_rotation(Z, 180.0)
+        pred[i] = rot[i] @ own @ sy.axis_rotation((1.0, 0.0, 0.0), small[i])
+    cos = (np.einsum("nij,nij->n", pred, rot) - 1) / 2
+    return dict(a, pred=pred, rot=rot, err=np.degrees(np.arccos(np.clip(cos, -1, 1))), small=small)
+
+
+def write_table(path):
+    path.write_text(json.dumps(dict(tolerance=0.02, models=SYMMETRIES)))
+    return path
+
+
+def test_with_symmetry_changes_the_error_of_symmetric_models_only():
+    a = sym_arrays()
+    small = a.pop("small")
+    aware = hr.with_symmetry({run("dit"): a}, SYMMETRIES)[run("dit")]["err"]
+    plain_classes = ~np.isin(a["cls"], (3, 7))
+    assert np.allclose(aware[plain_classes], a["err"][plain_classes], atol=1e-6)
+    assert np.allclose(aware[~plain_classes], small[~plain_classes], atol=1e-3)
+    assert np.median(a["err"][a["cls"] == 3]) > 40 and np.median(aware[a["cls"] == 3]) < 10
+    assert "err" in a and a["err"] is not aware                       # the plain arrays are left as they were
+
+
+def test_reproduction_compares_the_two_evaluations_of_a_run():
+    first, again = arrays(), arrays()
+    again["err"] = first["err"].copy()
+    again["err"][:36] += 5.0                                        # 36 of 1,440 images moved
+    out = hr.reproduction({run("dit"): first, run("i2s"): first}, {run("dit"): again})
+    assert set(out) == {run("dit")}
+    row = out[run("dit")]
+    assert row["first"] == pytest.approx(hr.main_value(first, "uniform", 10))
+    assert row["again"] == pytest.approx(hr.main_value(again, "uniform", 10))
+    assert row["moved"] == pytest.approx(36 / 1440)
+    other = dict(again, src=again["src"][::-1].copy())
+    with pytest.raises(ValueError, match="same validation images"):
+        hr.reproduction({run("dit"): first}, {run("dit"): other})
+
+
+def test_report_gets_a_symmetry_section_from_a_second_evaluation(tmp_path):
+    (tmp_path / "runs").mkdir()
+    campaign(tmp_path / "runs")
+    for model, factor in zip(MODELS, [1.0, 1.3, 1.2, 1.15]):
+        write(tmp_path / "runs" / "hsym-pack-t4x2-train-a-s01", run(model), arrays(factor))
+        again = sym_arrays(factor)
+        again.pop("small")
+        write(tmp_path / "again" / "k", run(model), again)
+    out = tmp_path / "report" / "highsym_training.md"
+    args = ["--runs", str(tmp_path / "runs"), "--out", str(out), "--bootstrap", "300"]
+    assert hr.main(args) == 0 and "Symmetry-aware" not in out.read_text()
+    assert hr.main([*args, "--sym_evals", str(tmp_path / "again"), "--symmetries",
+                    str(write_table(tmp_path / "symmetries.json"))]) == 0
+    text = out.read_text()
+    section = text[text.index("## Symmetry-aware error"):]
+    for needle in ("bottle/01", "every turn about one axis", "diningtable/01", "2 poses", "bottle/05",
+                   "val-`uniform`, 12 classes, symmetry-aware: **GATr-cos is the best", "The second evaluation",
+                   "| bottle | diningtable |"):
+        assert needle in section, needle
+    aware = hr.with_symmetry({run("gatr_cos"): {k: v for k, v in sym_arrays(1.0).items() if k != "small"}}, SYMMETRIES)
+    assert f"{hr.main_value(aware[run('gatr_cos')], 'uniform', 12):.2f}" in section
+    assert f"{hr.main_value(arrays(1.0), 'uniform', 10):.2f}" in text[:text.index("## Symmetry-aware error")]

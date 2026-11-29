@@ -1,0 +1,2168 @@
+{
+ "tolerance": 0.02,
+ "models": {
+  "aeroplane/01": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.2677
+  },
+  "aeroplane/02": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.2284
+  },
+  "aeroplane/03": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.21672
+  },
+  "aeroplane/04": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.21507
+  },
+  "aeroplane/05": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.26397
+  },
+  "aeroplane/06": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.18358
+  },
+  "aeroplane/07": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.18205
+  },
+  "aeroplane/08": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.24435
+  },
+  "bicycle/01": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.18902
+  },
+  "bicycle/02": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.19223
+  },
+  "bicycle/03": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.17847
+  },
+  "bicycle/04": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.17723
+  },
+  "bicycle/05": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.17544
+  },
+  "bicycle/06": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.1205
+  },
+  "boat/01": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.09379
+  },
+  "boat/02": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.11439
+  },
+  "boat/03": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.15592
+  },
+  "boat/04": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.07262
+  },
+  "boat/05": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.05381
+  },
+  "boat/06": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.06401
+  },
+  "bottle/01": {
+   "kind": "axial",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "flip": false,
+   "accepted": 0.00228,
+   "rejected": 0.1875
+  },
+  "bottle/02": {
+   "kind": "axial",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "flip": false,
+   "accepted": 0.00197,
+   "rejected": 0.14698
+  },
+  "bottle/03": {
+   "kind": "axial",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "flip": false,
+   "accepted": 0.00217,
+   "rejected": 0.23478
+  },
+  "bottle/04": {
+   "kind": "axial",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "flip": false,
+   "accepted": 0.00251,
+   "rejected": 0.16717
+  },
+  "bottle/05": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.02412
+  },
+  "bottle/06": {
+   "kind": "axial",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "flip": false,
+   "accepted": 0.00211,
+   "rejected": 0.16558
+  },
+  "bottle/07": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.0457
+  },
+  "bottle/08": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.0367
+  },
+  "bus/01": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.09752
+  },
+  "bus/02": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.09713
+  },
+  "bus/03": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.07102
+  },
+  "bus/04": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.09624
+  },
+  "bus/05": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.0521
+  },
+  "bus/06": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.08861
+  },
+  "car/01": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.10534
+  },
+  "car/02": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.11489
+  },
+  "car/03": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.12989
+  },
+  "car/04": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.14596
+  },
+  "car/05": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.10827
+  },
+  "car/06": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.11969
+  },
+  "car/07": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.11636
+  },
+  "car/08": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.11828
+  },
+  "car/09": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.1473
+  },
+  "car/10": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.12065
+  },
+  "chair/01": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.17179
+  },
+  "chair/02": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.17086
+  },
+  "chair/03": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.17751
+  },
+  "chair/04": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.1505
+  },
+  "chair/05": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.20113
+  },
+  "chair/06": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.16846
+  },
+  "chair/07": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.20587
+  },
+  "chair/08": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.19289
+  },
+  "chair/09": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.19815
+  },
+  "chair/10": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.18194
+  },
+  "diningtable/01": {
+   "kind": "finite",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    [
+     [
+      -1.0,
+      -0.0,
+      0.0
+     ],
+     [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.01366,
+   "rejected": 0.09005
+  },
+  "diningtable/02": {
+   "kind": "finite",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    [
+     [
+      -1.0,
+      -0.0,
+      0.0
+     ],
+     [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.01148,
+   "rejected": 0.11631
+  },
+  "diningtable/03": {
+   "kind": "finite",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    [
+     [
+      -1.0,
+      -0.0,
+      0.0
+     ],
+     [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.01727,
+   "rejected": 0.06853
+  },
+  "diningtable/04": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.02109
+  },
+  "diningtable/05": {
+   "kind": "finite",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    [
+     [
+      -1.0,
+      -0.0,
+      0.0
+     ],
+     [
+      0.0,
+      -1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.00111,
+   "rejected": 0.16096
+  },
+  "diningtable/06": {
+   "kind": "axial",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "flip": false,
+   "accepted": 0.00672,
+   "rejected": 0.27968
+  },
+  "motorbike/01": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.16849
+  },
+  "motorbike/02": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.12657
+  },
+  "motorbike/03": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.18069
+  },
+  "motorbike/04": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.13878
+  },
+  "motorbike/05": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.14927
+  },
+  "sofa/01": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.13422
+  },
+  "sofa/02": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.13728
+  },
+  "sofa/03": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.12698
+  },
+  "sofa/04": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.13471
+  },
+  "sofa/05": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.05964
+  },
+  "sofa/06": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.16487
+  },
+  "train/01": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.0571
+  },
+  "train/02": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.0705
+  },
+  "train/03": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.05786
+  },
+  "train/04": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.07284
+  },
+  "tvmonitor/01": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.09268
+  },
+  "tvmonitor/02": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.15005
+  },
+  "tvmonitor/03": {
+   "kind": "none",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.0,
+   "rejected": 0.12384
+  },
+  "tvmonitor/04": {
+   "kind": "finite",
+   "group": [
+    [
+     [
+      1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      1.0
+     ]
+    ],
+    [
+     [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      1.0,
+      0.0
+     ],
+     [
+      -0.0,
+      0.0,
+      -1.0
+     ]
+    ]
+   ],
+   "axis": null,
+   "flip": false,
+   "accepted": 0.01012,
+   "rejected": 0.04467
+  }
+ }
+}

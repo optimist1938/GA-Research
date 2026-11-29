@@ -10,6 +10,12 @@ is not ambiguous. The verdict compares GATr-cos with each other model of seed 0 
 and its 95 % bootstrap interval over the validation images (the same images for both models, resampled within a
 class): "best" when every difference is above 0 with its interval, "not_best" when one is below 0 with its interval,
 "undecided" otherwise. Design: docs/superpowers/specs/2026-11-26-highsym-training-design.md, section 6.
+
+--sym_evals DIR adds the section "Symmetry-aware error": DIR holds the arrays of a second evaluation of the same
+weights that kept the predicted and the labelled rotation (pred, rot), and the error of a CAD model with a rotational
+symmetry of its own is the distance to the nearest pose that looks like the labelled one
+(pose3d/tools/high_sym/symmetry.py; --symmetries: its table of the models). The tables above that section stay the
+campaign's own evaluation.
 """
 import argparse
 import json
@@ -26,6 +32,7 @@ from sym_recipes import MODELS  # noqa: E402
 
 from pose3d.engine.highsym_eval import AMBIGUOUS, VARIANT_NAMES, hs_report  # noqa: E402
 from pose3d.tools.high_sym import CLASS_NAMES  # noqa: E402
+from pose3d.tools.high_sym import symmetry as sy  # noqa: E402
 
 LABEL = {"gatr_cos": "GATr-cos", "dit": "DiT", "i2s": "Image2Sphere", "wignerd": "Wigner-D"}
 RUN = re.compile(r"hsym_(" + "|".join(MODELS) + r")_t4x2_s(\d+)")
@@ -196,6 +203,90 @@ def _per_class(evals: dict, variant: str) -> list:
     return lines
 
 
+def with_symmetry(evals: dict, table: dict) -> dict:
+    """`evals` (arrays with pred and rot) with every error replaced by the symmetry-aware one."""
+    return {name: {**a, "err": sy.errors(a, table)} for name, a in evals.items()}
+
+
+def reproduction(evals: dict, again: dict) -> dict:
+    """{run: dict(first, again, moved)} for the runs of both: the main value in the campaign's evaluation and in the
+    second one, and the share of the images whose error differs by more than a degree between the two."""
+    out = {}
+    for name in _order(again):
+        if name not in evals:
+            continue
+        a, b = evals[name], again[name]
+        check_evals({name: a, name + " (second evaluation)": b})
+        moved = np.abs(np.asarray(a["err"], dtype=np.float64) - np.asarray(b["err"], dtype=np.float64)) > 1.0
+        out[name] = dict(first=main_value(a, "uniform", 10), again=main_value(b, "uniform", 10), moved=float(moved.mean()))
+    return out
+
+
+def _describe(s: dict) -> str:
+    if s["kind"] == "axial":
+        return "every turn about one axis" + (", and end over end" if s["flip"] else "")
+    return f"{len(s['group'])} poses"
+
+
+def _symmetry_section(evals: dict, again: dict, table: dict, n: int) -> list:
+    aware = with_symmetry(again, table)
+    any_run = again[_order(again)[0]]
+    cls, cad = np.asarray(any_run["cls"]).reshape(-1), np.asarray(any_run["cad"]).reshape(-1)
+    variant = np.asarray(any_run["variant"]).reshape(-1)
+    out = ["", "## Symmetry-aware error", "",
+           "A render shows the CAD model turned about the centre of its bounding box. When a rotation about that centre "
+           "maps the model onto itself, several poses give the same picture and the plain error against one of them "
+           "cannot be small. Here the error of such a model is the distance to the nearest pose that looks like the "
+           "labelled one: for a model that every turn about one axis leaves unchanged, the angle between the predicted "
+           "and the labelled direction of that axis; for a finite symmetry, the smallest error over its poses. Models "
+           "without a symmetry keep the plain error. A turn counts as a symmetry when the turned surface stays within "
+           f"{100 * sy.TOLERANCE:g} % of the bounding radius of itself (about {100 * sy.TOLERANCE:g} px of the render); "
+           "`pose3d/tools/high_sym/symmetry.py`.", "",
+           "| CAD model | symmetry | accepted turns: largest deviation, % of the radius | smallest deviation of a "
+           "refused turn, % | validation images, `orig` / `uniform` |", "|---|---|---|---|---|"]
+    for key in sorted(k for k, s in table.items() if s["kind"] != "none"):
+        s = table[key]
+        mine = (cls == CLASS_NAMES.index(key.split("/")[0])) & (cad == int(key.split("/")[1]))
+        refused = "" if s.get("rejected") is None else f"{100 * s['rejected']:.1f}"
+        out.append(f"| {key} | {_describe(s)} | {100 * s.get('accepted', 0.0):.1f} | {refused} | "
+                   f"{int((mine & (variant == 0)).sum())} / {int((mine & (variant == 1)).sum())} |")
+    near = sorted((s["rejected"], k) for k, s in table.items()
+                  if s["kind"] == "none" and s.get("rejected") is not None and s["rejected"] < 1.5 * sy.TOLERANCE)
+    if near:
+        out += ["", "Without a symmetry, but close to the tolerance (smallest deviation of a refused turn): "
+                + ", ".join(f"{k} {100 * d:.1f} %" for d, k in near) + "."]
+    out += [""]
+    for variant_name, classes in (("uniform", 12), ("uniform", 10), ("orig", 12)):
+        line = _verdict_lines(verdict(aware, variant_name, classes, n))[0]
+        out.append(line.replace(f"{classes} classes:", f"{classes} classes, symmetry-aware:", 1))
+    touched = sorted({int(c) for c in cls[sy.symmetric(any_run, table)]})
+    for variant_name in ("uniform", "orig"):
+        out += ["", f"val-`{variant_name}`, plain → symmetry-aware (mean of class medians, then the median of each class "
+                "with a symmetric model), degrees:", "",
+                "| model | 12 classes | 10 classes | " + " | ".join(CLASS_NAMES[c] for c in touched) + " |",
+                "|---|---|---|" + "---|" * len(touched)]
+        for name in _order(again):
+            plain, sym = again[name], aware[name]
+            chosen = np.asarray(plain["variant"]).reshape(-1) == VARIANT_NAMES.index(variant_name)
+            if not chosen.any():
+                continue
+            cells = [f"{main_value(plain, variant_name, k):.2f} → {main_value(sym, variant_name, k):.2f}" for k in (12, 10)]
+            for c in touched:
+                rows = chosen & (cls == c)
+                cells.append(f"{np.median(np.asarray(plain['err'])[rows]):.1f} → {np.median(sym['err'][rows]):.1f}"
+                             if rows.any() else "")
+            out.append(f"| {label(name)} | " + " | ".join(cells) + " |")
+    out += ["", "### The second evaluation", "",
+            "The campaign's arrays hold the error only, so the rotations come from a second evaluation of the weights "
+            "each run saved before its own (`--hs_eval_only`, the same evaluation noise). The plain numbers of this "
+            "section are the second evaluation's; every table above it is the campaign's.", "",
+            "| model | main value: campaign | second evaluation | images whose error differs by more than 1° |",
+            "|---|---|---|---|"]
+    for name, row in reproduction(evals, again).items():
+        out.append(f"| {label(name)} | {row['first']:.2f} | {row['again']:.2f} | {100 * row['moved']:.1f} % |")
+    return out
+
+
 def _verdict_lines(v: dict) -> list:
     head = f"val-`{v['variant']}`, {v['classes']} classes"
     if v["status"] == "incomplete":
@@ -205,7 +296,7 @@ def _verdict_lines(v: dict) -> list:
             + "; ".join(parts) + "."]
 
 
-def render(evals: dict, state: dict, figure, n: int = 2000) -> str:
+def render(evals: dict, state: dict, figure, n: int = 2000, again: dict = None, table: dict = None) -> str:
     out = ["# Training on high-symmetry-PASCAL3D+", "",
            "Four models, each trained for 100 epochs on the whole training part (18,371 `orig` + 73,484 `uniform` renders) "
            "and scored on the whole validation part (1,309 + 5,236), last epoch, no selection on the validation set. "
@@ -226,6 +317,8 @@ def render(evals: dict, state: dict, figure, n: int = 2000) -> str:
         out += ["", "Median error by class, degrees:", ""] + _per_class(evals, variant)
     out += ["", "10 classes: without bottle and diningtable, whose label is ambiguous by the object's own symmetry; "
             "12 classes: all. acc@5 / 15 / 30: share of the images within that many degrees."]
+    if again:
+        out += _symmetry_section(evals, again, table, n)
     if figure:
         out += ["", "## Curves", "", f"![training loss and monitor error by epoch]({figure})"]
     chains = (state or {}).get("chains", {})
@@ -256,9 +349,19 @@ def main(argv=None) -> int:
     ap.add_argument("--runs", required=True, type=Path, help="the campaign's directory (campaign.json, one directory per session)")
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--bootstrap", type=int, default=2000)
+    ap.add_argument("--sym_evals", type=Path, help="a directory with the <run>.hs_eval.npz of a second evaluation that "
+                                                   "kept pred and rot: adds the symmetry-aware section")
+    ap.add_argument("--symmetries", type=Path, default=sy.TABLE, help="the table of the CAD models' symmetries")
     a = ap.parse_args(argv)
     evals = load_evals(a.runs)
     check_evals(evals)
+    again = None
+    if a.sym_evals:
+        again = load_evals(a.sym_evals)
+        check_evals(again)
+        missing = [name for name, arrays in again.items() if "pred" not in arrays or "rot" not in arrays]
+        if not again or missing:
+            ap.error(f"--sym_evals {a.sym_evals}: no arrays, or arrays without pred and rot ({missing})")
     state_path = a.runs / "campaign.json"
     state = json.loads(state_path.read_text()) if state_path.exists() else {}
     sessions = []
@@ -273,7 +376,8 @@ def main(argv=None) -> int:
     if any(curve.values()):
         figure = a.out.with_name(a.out.stem + "_curves.png")
         _figure(curve, figure)
-    a.out.write_text(render(evals, state, figure.name if figure else None, a.bootstrap))
+    a.out.write_text(render(evals, state, figure.name if figure else None, a.bootstrap, again,
+                            sy.load_table(a.symmetries) if again else None))
     print(f"{len(evals)} final evaluations -> {a.out}; verdict: {verdict(evals, n=a.bootstrap)['status']}")
     return 0
 
