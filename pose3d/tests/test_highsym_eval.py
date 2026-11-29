@@ -109,7 +109,10 @@ def test_final_evaluation_writes_arrays_and_lines(root, tmp_path, monkeypatch, c
     cfg = _cfg(root, tmp_path, monkeypatch)
     report = he.final_highsym_evaluation(OffByVariant(root), _val_loader(cfg), cfg, None)
     saved = np.load(tmp_path / "out" / "r.hs_eval.npz")
-    assert set(saved.files) == {"err", "cls", "variant", "src", "view", "cad"} and len(saved["err"]) == 10
+    assert set(saved.files) == {"err", "cls", "variant", "src", "view", "cad", "pred", "rot"} and len(saved["err"]) == 10
+    assert saved["pred"].shape == saved["rot"].shape == (10, 3, 3)       # what a symmetry-aware error is computed from
+    cos = (np.einsum("nij,nij->n", saved["pred"], saved["rot"]) - 1) / 2
+    assert np.allclose(np.degrees(np.arccos(np.clip(cos, -1, 1))), saved["err"], atol=1e-2)
     assert np.allclose(saved["err"][saved["variant"] == 0], 3.0, atol=1e-2)
     assert np.allclose(saved["err"][saved["variant"] == 1], 20.0, atol=1e-2)
     index = np.load(Path(root) / "index.npy")
@@ -117,6 +120,9 @@ def test_final_evaluation_writes_arrays_and_lines(root, tmp_path, monkeypatch, c
     assert np.array_equal(saved["cad"], he.cad_of(root, saved["variant"], saved["src"], saved["view"]))
     assert sorted(zip(saved["variant"].tolist(), saved["src"].tolist(), saved["view"].tolist())) == \
         sorted(zip(val["variant"].tolist(), val["src"].tolist(), val["view"].tolist()))
+    label = {(int(r["variant"]), int(r["src"]), int(r["view"])): r["rot"] for r in val}
+    assert all(np.allclose(saved["rot"][i], label[key], atol=1e-5) for i, key in
+               enumerate(zip(saved["variant"].tolist(), saved["src"].tolist(), saved["view"].tolist())))
     lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("HS_FINAL")]
     assert len(lines) == 6 and lines[-1].startswith("HS_FINAL variant=all classes=10 ")
     uniform = next(line for line in lines if line.startswith("HS_FINAL variant=uniform classes=12 "))
@@ -125,6 +131,20 @@ def test_final_evaluation_writes_arrays_and_lines(root, tmp_path, monkeypatch, c
     assert float(numbers["median"]) == pytest.approx(20.0, abs=1e-2) and numbers["n"] == "8"
     assert float(numbers["acc15"]) == 0.0 and float(numbers["acc30"]) == 1.0
     assert report["orig/12/median"] == pytest.approx(3.0, abs=1e-2)
+
+
+def test_the_join_of_ddp_ranks_keeps_the_rows_of_rotation_arrays(monkeypatch):
+    from pose3d.engine import distributed
+
+    parts = [np.arange(18.0).reshape(2, 3, 3), np.arange(18.0, 45.0).reshape(3, 3, 3)]
+    monkeypatch.setattr(distributed, "is_distributed", lambda: True)
+    monkeypatch.setattr(distributed.dist, "get_world_size", lambda: 2)
+    monkeypatch.setattr(distributed.dist, "all_gather_object", lambda out, mine: out.__setitem__(slice(None), parts))
+    joined = distributed.gather_errors(parts[0])
+    assert joined.shape == (5, 3, 3) and np.array_equal(joined[2:], parts[1])
+    monkeypatch.setattr(distributed.dist, "all_gather_object",
+                        lambda out, mine: out.__setitem__(slice(None), [np.arange(2.0), np.arange(2.0, 5.0)]))
+    assert np.array_equal(distributed.gather_errors(np.arange(2.0)), np.arange(5.0))
 
 
 def test_final_evaluation_refuses_a_loader_that_misses_images(root, tmp_path, monkeypatch):

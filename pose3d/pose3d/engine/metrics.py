@@ -153,8 +153,11 @@ def calculate_evaluation_metrics(model, loader, cfg, n_samples: int = 1, return_
 
 
 @torch.no_grad()
-def evaluate_fields(model, loader, cfg, n_samples: int, fields: tuple = (), progress: str = None) -> dict:
+def evaluate_fields(model, loader, cfg, n_samples: int, fields: tuple = (), progress: str = None,
+                    rotations: bool = False) -> dict:
     """{"err": rotation error in degrees, <field>: that entry of every batch} for all samples of `loader`.
+    rotations: also "pred" and "rot", N x 3 x 3 float32, the predicted and the labelled rotation the error is
+    between (both projected onto SO(3)), for errors computed afterwards (an object's own symmetry).
 
     Like calculate_evaluation_metrics (same prediction path, same fixed evaluation noise), but any per-sample batch
     entries come back with the errors. Every array goes through the same join of the DDP ranks, so they stay paired;
@@ -163,8 +166,8 @@ def evaluate_fields(model, loader, cfg, n_samples: int, fields: tuple = (), prog
         devices = [cfg.device] if cfg.device.type == "cuda" else []
         with torch.random.fork_rng(devices=devices):
             torch.manual_seed(1234 + cfg.rank)
-            return _evaluation_fields(model, loader, cfg, n_samples, fields, progress)
-    return _evaluation_fields(model, loader, cfg, n_samples, fields, progress)
+            return _evaluation_fields(model, loader, cfg, n_samples, fields, progress, rotations)
+    return _evaluation_fields(model, loader, cfg, n_samples, fields, progress, rotations)
 
 
 def _timed(loader, n_samples: int):
@@ -187,11 +190,11 @@ def _timed_batches(loader, n_samples):
         emit(line)
 
 
-def _evaluation_fields(model, loader, cfg, n_samples, fields, progress):
+def _evaluation_fields(model, loader, cfg, n_samples, fields, progress, rotations=False):
     import time
 
     device = cfg.device
-    out = {name: [] for name in ("err", *fields)}
+    out = {name: [] for name in ("err", *fields, *(("pred", "rot") if rotations else ()))}
     model.eval()
     model.to(device)
     t0 = time.time()
@@ -208,12 +211,15 @@ def _evaluation_fields(model, loader, cfg, n_samples, fields, progress):
             else:
                 pred = model.predict(img, **kwargs)
         out["err"].append(rotation_error_with_projection(pred, batch["rot"].to(device)))
+        if rotations:
+            out["pred"].append(project_to_orthogonal_manifold(pred).float().cpu().numpy())
+            out["rot"].append(project_to_orthogonal_manifold(batch["rot"].to(device)).float().cpu().numpy())
         for name in fields:
             out[name].append(batch[name].reshape(len(img), -1)[:, 0].cpu().numpy())
         if progress and is_main() and (i + 1) % 20 == 0:
             print(f"{progress} batch {i + 1}/{len(loader)} {time.time() - t0:.0f}s", flush=True)
     # gather_errors joins the ranks in the same order for every array.
-    return {name: gather_errors(np.hstack(parts)) for name, parts in out.items()}
+    return {name: gather_errors(np.concatenate(parts, axis=0)) for name, parts in out.items()}
 
 
 def _evaluation_errors(model, loader, cfg, n_samples, return_classes):

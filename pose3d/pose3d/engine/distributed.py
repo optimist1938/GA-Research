@@ -177,12 +177,12 @@ def sync_buffers(model):
 
 
 def gather_errors(err, cfg=None):
-    """Concatenate the per-rank error arrays (order is irrelevant for the median / Acc@theta)."""
+    """Concatenate the per-rank arrays along their first axis (order is irrelevant for the median / Acc@theta)."""
     if not is_distributed():
         return err
     parts = [None] * dist.get_world_size()
     dist.all_gather_object(parts, np.asarray(err))
-    return np.hstack(parts)
+    return np.concatenate(parts, axis=0)
 
 
 def cleanup():

@@ -2,8 +2,9 @@
 the whole validation set and the per-image arrays are kept.
 
 Rank 0 writes <out>/<run_name>.hs_eval.npz with err (degrees), cls, variant (0 orig, 1 uniform), src, view (the image
-is (variant, src, view) of the validation split, the same across runs) and cad (the number of its CAD model), and
-prints one line per variant and class set:
+is (variant, src, view) of the validation split, the same across runs), cad (the number of its CAD model), pred and
+rot (N x 3 x 3: the predicted and the labelled rotation, for errors that count an object's own symmetry,
+pose3d/tools/high_sym/symmetry.py), and prints one line per variant and class set:
 
     HS_FINAL variant=uniform classes=10 median=.. class_mean=.. acc5=.. acc15=.. acc30=.. n=..
 
@@ -102,7 +103,7 @@ def final_highsym_evaluation(model, val_loader, cfg, run) -> dict:
     shards are joined). Returns the report on rank 0, {} elsewhere."""
     from pose3d.datasets.highsym import find_root
 
-    arrays = evaluate_fields(model, val_loader, cfg, cfg.eval_samples, FIELDS, progress="HS_EVAL")
+    arrays = evaluate_fields(model, val_loader, cfg, cfg.eval_samples, FIELDS, progress="HS_EVAL", rotations=True)
     if not is_main():
         return {}
     root = find_root(cfg)
