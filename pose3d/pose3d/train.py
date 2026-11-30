@@ -166,6 +166,18 @@ def main(argv=None):
         faulthandler.dump_traceback_later(1200, repeat=False)
         print(f"[rank {cfg.rank}] model built, loaders ready", flush=True)
 
+    if cfg.run.hs_modes_only:
+        from pose3d.engine.highsym_modes import modes_evaluation
+        if cfg.run.dataset != "pascal_highsym" or not cfg.run.path_to_checkpoint:
+            raise ValueError("--hs_modes_only needs --dataset pascal_highsym and --path_to_checkpoint")
+        state = torch.load(cfg.run.path_to_checkpoint, map_location=cfg.device, weights_only=False)
+        model.load_state_dict(state["model"])
+        print(f"HS_MODES_ONLY: weights from {cfg.run.path_to_checkpoint}", flush=True)
+        modes_evaluation(model, cfg, run)
+        wandb_finish_run(run)
+        distributed.cleanup()
+        return
+
     if cfg.run.hs_eval_only:
         highsym_eval_only(model, val_loader, cfg, run)
         wandb_finish_run(run)

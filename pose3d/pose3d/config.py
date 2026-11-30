@@ -97,6 +97,11 @@ class RunConfig:
     # --dataset pascal_highsym only: load --path_to_checkpoint (the <run_name>.final.pth a run writes before its final
     # evaluation), run that final evaluation (engine/highsym_eval.py) and exit without training.
     hs_eval_only: bool = False
+    # --dataset pascal_highsym only: load --path_to_checkpoint and run the mode evaluation (engine/highsym_modes.py):
+    # the whole predicted distribution on the images of symmetric models, written to <run_name>.hs_modes.npz.
+    hs_modes_only: bool = False
+    hs_modes_samples: int = 64     # rotations kept per image by --hs_modes_only
+    hs_modes_train: int = 300      # training images of axially symmetric bottles per variant (memorisation check)
     # Continue an interrupted run from its per-epoch checkpoint (<run_name>.latest.pth: model, optimizer, scheduler,
     # EMA and the next epoch): training resumes at that epoch with the same schedule.
     resume_from: Optional[str] = None
