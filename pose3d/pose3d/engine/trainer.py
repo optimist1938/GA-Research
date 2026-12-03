@@ -400,9 +400,13 @@ def final_evaluation(model, val_loader, run, cfg, raw_model=None):
     if n_samples <= 1:
         return None
 
-    err, cls = calculate_evaluation_metrics(model, val_loader, cfg, n_samples=n_samples,
-                                            return_classes=True)
-    metrics = {
+    grid_only = cfg.data.symsol_grid_ll_only
+    if grid_only:
+        err, cls, metrics, macro, raw_model = None, None, {}, None, None
+    else:
+        err, cls = calculate_evaluation_metrics(model, val_loader, cfg, n_samples=n_samples,
+                                                return_classes=True)
+    metrics = metrics if grid_only else {
         "final_median_rotation_error": float(np.median(err)),
         "final_acc@15": acc_at(err, 15),
         "final_acc@30": acc_at(err, 30),
@@ -428,7 +432,7 @@ def final_evaluation(model, val_loader, run, cfg, raw_model=None):
         if macro_raw is not None:
             metrics["final_class_mean_median_error_raw"] = macro_raw["class_mean_median_error"]
 
-    if cfg.run.dataset in ("symsol", "symsol_points") and cfg.data.symsol_likelihood:
+    if cfg.run.dataset in ("symsol", "symsol_points") and cfg.data.symsol_likelihood and not grid_only:
         # The SYMSOL metric (IPDF / Image2Sphere / Howell et al.): mean log-likelihood over each image's
         # equivalent poses, averaged per shape and then over shapes.
         d = cfg.data
@@ -466,7 +470,8 @@ def final_evaluation(model, val_loader, run, cfg, raw_model=None):
                 model, dataset, cfg.device,
                 {int(c): d.symsol_grid_ll_samples for c in torch.unique(dataset.cls).tolist()},
                 rec_level=d.symsol_grid_ll_rec_level, n_equivalents=d.symsol_ll_equivalents,
-                ll_steps=d.symsol_ll_steps, max_per_class=d.symsol_grid_ll_views)
+                ll_steps=d.symsol_ll_steps, max_per_class=d.symsol_grid_ll_views,
+                chunk_samples=d.symsol_grid_ll_chunk)
             per_shape = {int(c): float(gll[gll_cls == c].mean()) for c in np.unique(gll_cls)}
             metrics["final_grid_log_likelihood"] = float(np.mean(list(per_shape.values())))
             metrics["final_grid_ll_rare_labels"] = int(n_rare)
@@ -481,7 +486,7 @@ def final_evaluation(model, val_loader, run, cfg, raw_model=None):
             traceback.print_exc()
             print("SYMSOL grid log-likelihood failed (see the traceback above)")
 
-    if is_main():
+    if is_main() and not grid_only:
         print(
             f"Final evaluation with {n_samples} samples per image: "
             f"median rotation error {metrics['final_median_rotation_error']}, "

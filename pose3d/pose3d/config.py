@@ -331,6 +331,12 @@ class DataConfig:
     symsol_grid_ll_views: int = 0
     symsol_grid_ll_samples: int = 512
     symsol_grid_ll_rec_level: int = 5
+    # Poses pushed through the flow at once in the grid log-likelihood (images per batch = chunk // samples).
+    # The native STF field needs ~45 GB at 65536; 8192 keeps it near 6 GB.
+    symsol_grid_ll_chunk: int = 65536
+    # Final evaluation computes the grid log-likelihood only (no multi-sample errors, no ODE likelihood): used with
+    # --resume_from on a finished run's checkpoint (whose next_epoch = n_epochs, so no training happens).
+    symsol_grid_ll_only: bool = False
     # Flow each training R0 to the nearest of the image's equivalent poses instead of a random one. With a random
     # equivalent the targets of a cube (24 copies) or icosahedron (60) cancel until late in the flow, so "v = 0"
     # is nearly optimal for them; both flows learned the cone and cylinder and switched the polyhedra off (P1 all
