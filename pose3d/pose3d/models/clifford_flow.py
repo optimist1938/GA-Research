@@ -334,6 +334,7 @@ class CliffordFlow(nn.Module):
                  rotorcorr: dict = None,
                  n_points: int = 256,
                  gatr_pose_harmonics: int = 0,
+                 dit: dict = None,
                  gatr_spherical_lmax: int = 0,
                  gatr_spherical_attn_lmax: int = 0,
                  gatr_spherical_attn_equivariant: bool = True,
@@ -393,13 +394,15 @@ class CliffordFlow(nn.Module):
         if cond_tokens in clouds and condition_head != "none":
             raise ValueError(f"cond_tokens={cond_tokens!r} feeds the cloud straight to GATr: it needs "
                              "condition_head='none'")
-        if pose_tokens != "rotor" and (vector_field != "gatr" or mlp_heads):
+        if vector_field == "dit_geobias" and (pose_tokens != "frame_pin" or cond_tokens != "spherecloud"):
+            raise ValueError("vector_field='dit_geobias' needs cond_tokens='spherecloud' and pose_tokens='frame_pin'")
+        if pose_tokens != "rotor" and (vector_field not in ("gatr", "dit_geobias") or mlp_heads):
             raise ValueError(f"pose_tokens={pose_tokens!r} needs the GATr vector field (and no mlp_heads)")
         if cond_tokens != "pooled" and fisher_checkpoint:
             raise ValueError("cond_tokens='so2' and fisher_prior cannot be combined")
         if mlp_heads and fisher_checkpoint:
             raise ValueError("mlp_heads and fisher_prior cannot be combined")
-        if vector_field not in ("clifford", "gatr", "so3fourier", "rotorcorr"):
+        if vector_field not in ("clifford", "gatr", "so3fourier", "rotorcorr", "dit_geobias"):
             raise ValueError(f"vector_field must be 'clifford', 'gatr', 'so3fourier' or 'rotorcorr', "
                              f"got {vector_field!r}")
         if condition_head not in ("clifford", "gatr", "none"):
@@ -486,6 +489,11 @@ class CliffordFlow(nn.Module):
             # The 8.95 recipe on points: the GATr field over [pose, n_cond_mv PGA condition tokens].
             self.vector_field = GATrCloudField(self.condition_head.out_scalars, final_norm=gatr_final_norm,
                                                cond_mv=16, pose_lmax=gatr_pose_harmonics, **gatr_plain)
+        elif vector_field == "dit_geobias":
+            # DiT with an explicit s * cos(angle) attention bias between the pose axis R d_h and the HEALPix
+            # points of the sphere-cloud tokens (models/dit_geobias.py; the non-equivariant control of GATr-cos).
+            from pose3d.models.dit_geobias import DiTGeometricBiasField
+            self.vector_field = DiTGeometricBiasField(self.adapter.conv_adapter.width, **(dit or {}))
         elif pose_tokens == "frame_pin":
             from pose3d.models.gatr_denoiser import GATrCloudField
             # Scalar channels per condition token: the cell features plus the constant tokens' flags.
@@ -532,8 +540,8 @@ class CliffordFlow(nn.Module):
             # Clifford MLP below (see FlowConfig.gatr_zero_readout for when this stalls P1).
             for p in self.vector_field.out.parameters():
                 nn.init.zeros_(p)
-        elif vector_field == "gatr":
-            pass   # GATr's own initialisation of the read-out
+        elif vector_field in ("gatr", "dit_geobias"):
+            pass   # GATr's / DiT's own initialisation of the read-out
         else:
             nn.init.zeros_(self.vector_field.out.weight)
             nn.init.zeros_(self.vector_field.out.linear_left.weight)

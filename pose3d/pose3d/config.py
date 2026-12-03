@@ -397,7 +397,7 @@ class FlowConfig:
     # `rc_hidden` correlations -> MLP (models/rotor_corr_head.py). Uses so3f_s2_channels / so3f_nside /
     # so3f_flip_symmetrize; needs cond_tokens=sphere, condition_head=none, pose_tokens=rotor.
     # Small (~0.25M after the backbone): s2 32 / templates 48 / hidden 103 (248,450).
-    vector_field: Literal["clifford", "gatr", "so3fourier", "rotorcorr"] = "gatr"
+    vector_field: Literal["clifford", "gatr", "so3fourier", "rotorcorr", "dit_geobias"] = "gatr"
     rc_templates: int = 48
     rc_hidden: int = 103
     rc_kappa: float = 10.0

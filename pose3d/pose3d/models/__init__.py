@@ -35,6 +35,7 @@ def _clifford_flow(cfg: Config, algebra) -> nn.Module:
         gatr=dict(num_blocks=fl.gatr_blocks, mv_channels=fl.gatr_mv_channels,
                   s_channels=fl.gatr_s_channels, num_heads=fl.gatr_heads,
                   dense_linear=fl.gatr_dense_linear, compile=fl.gatr_compile),
+        dit=dict(dim=fl.dit_dim, blocks=fl.dit_blocks, heads=fl.dit_heads, mlp_ratio=fl.dit_mlp_ratio),
         gatr_zero_readout=fl.gatr_zero_readout,
         gatr_attention=fl.gatr_attention,
         gatr_harmonic_attn_lmax=fl.gatr_harmonic_attn_lmax,
