@@ -323,6 +323,14 @@ class DataConfig:
     symsol_likelihood: bool = True
     symsol_ll_equivalents: int = 8
     symsol_ll_steps: int = 50
+    # Image2Sphere's grid log-likelihood (engine/grid_likelihood.py): the flow's P(cell) on the level-5 HEALPix grid
+    # of SO(3) (2,359,296 rotations, ~1.9 deg apart), estimated from `symsol_grid_ll_samples` flow samples per image;
+    # a cell with too few hits is scored by the exact density times the cell volume, capped by the count's bound.
+    # This is the number the IPDF / I2S tables report. `symsol_grid_ll_views` test views per shape are scored
+    # (0 = off; the first ones, so every run scores the same images).
+    symsol_grid_ll_views: int = 0
+    symsol_grid_ll_samples: int = 512
+    symsol_grid_ll_rec_level: int = 5
     # Flow each training R0 to the nearest of the image's equivalent poses instead of a random one. With a random
     # equivalent the targets of a cube (24 copies) or icosahedron (60) cancel until late in the flow, so "v = 0"
     # is nearly optimal for them; both flows learned the cone and cylinder and switched the polyhedra off (P1 all

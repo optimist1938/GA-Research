@@ -147,7 +147,8 @@ def sample_flow(model, cond, n: int, steps: int = 20):
 @torch.no_grad()
 def symsol_grid_log_likelihood(model, dataset, device, samples_per_class, rec_level: int = 5,
                                n_equivalents: int = 8, steps: int = 20, min_hits: int = 10, ll_steps: int = 50,
-                               chunk_samples: int = 65536, seed: int = 0, cells: GridCells = None, log=print):
+                               chunk_samples: int = 65536, seed: int = 0, cells: GridCells = None, log=print,
+                               max_per_class: int = None):
     """Image2Sphere's grid log-likelihood of a flow on a SYMSOL test set (datasets/symsol.py, train=False).
 
     Every image is scored at a random subset of `n_equivalents` of its equivalent poses (I2S uses one random
@@ -158,6 +159,7 @@ def symsol_grid_log_likelihood(model, dataset, device, samples_per_class, rec_le
     cell: none at all). There P(cell) is the exact density at the label times the cell volume
     (engine/likelihood.py), right where the density is smooth across a cell, capped by the count's ~95 %
     upper bound (hits + 3) / M so a sharp peak just outside the cell cannot score as inside it.
+    `max_per_class` scores only the first that many images of every class (None: all).
     Returns per-image log-likelihoods, class indices and the number of labels scored that way.
     """
     torch.manual_seed(seed)
@@ -169,6 +171,8 @@ def symsol_grid_log_likelihood(model, dataset, device, samples_per_class, rec_le
     lls, classes, n_rare = [], [], 0
     for c in sorted(samples_per_class):
         idx = (dataset.cls == c).nonzero().flatten().tolist()
+        if max_per_class:
+            idx = idx[:max_per_class]          # the first views of the shape
         m = samples_per_class[c]
         per_batch = max(1, chunk_samples // m)
         cls_lls, cls_rare = [], 0

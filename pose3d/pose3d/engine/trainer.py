@@ -455,6 +455,32 @@ def final_evaluation(model, val_loader, run, cfg, raw_model=None):
                   f"{metrics['final_log_likelihood']:.3f}  "
                   + "  ".join(f"{names[c]} {v:.3f}" for c, v in per_shape.items()))
 
+    if (cfg.run.dataset == "symsol" and cfg.data.symsol_grid_ll_views > 0 and not hasattr(model, "grid_logits")
+            and is_main()):
+        # Image2Sphere's grid log-likelihood (the IPDF / I2S table metric) next to the exact ODE one above.
+        from pose3d.engine.grid_likelihood import symsol_grid_log_likelihood
+        d = cfg.data
+        dataset = val_loader.dataset
+        try:
+            gll, gll_cls, n_rare = symsol_grid_log_likelihood(
+                model, dataset, cfg.device,
+                {int(c): d.symsol_grid_ll_samples for c in torch.unique(dataset.cls).tolist()},
+                rec_level=d.symsol_grid_ll_rec_level, n_equivalents=d.symsol_ll_equivalents,
+                ll_steps=d.symsol_ll_steps, max_per_class=d.symsol_grid_ll_views)
+            per_shape = {int(c): float(gll[gll_cls == c].mean()) for c in np.unique(gll_cls)}
+            metrics["final_grid_log_likelihood"] = float(np.mean(list(per_shape.values())))
+            metrics["final_grid_ll_rare_labels"] = int(n_rare)
+            for c, v in per_shape.items():
+                metrics[f"final_grid_log_likelihood_class{c}"] = v
+            names = SHAPE_SETS[d.symsol_set]
+            print(f"SYMSOL grid log-likelihood (I2S grid, level {d.symsol_grid_ll_rec_level}, "
+                  f"{d.symsol_grid_ll_views} views per shape): {metrics['final_grid_log_likelihood']:.3f}  "
+                  + "  ".join(f"{names[c]} {v:.3f}" for c, v in per_shape.items()), flush=True)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            print("SYMSOL grid log-likelihood failed (see the traceback above)")
+
     if is_main():
         print(
             f"Final evaluation with {n_samples} samples per image: "
