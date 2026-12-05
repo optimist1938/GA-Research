@@ -1,0 +1,41 @@
+==== RUN ngon_ood_ditsmall_e12_s0 (watchdog 60 min)
+Trainable params: 23,736,467
+ngon_ood_ditsmall_e12_s0 epoch_time 181.51047539710999
+ngon_ood_ditsmall_e12_s0 epoch_time 167.6174943447113
+ngon_ood_ditsmall_e12_s0 epoch_time 172.65742182731628
+ngon_ood_ditsmall_e12_s0 epoch_time 167.66667103767395
+ngon_ood_ditsmall_e12_s0 epoch_time 167.62775206565857
+ngon_ood_ditsmall_e12_s0 epoch_time 172.6185348033905
+ngon_ood_ditsmall_e12_s0 epoch_time 168.10521030426025
+ngon_ood_ditsmall_e12_s0 epoch_time 167.98168206214905
+ngon_ood_ditsmall_e12_s0 epoch_time 172.9424455165863
+ngon_ood_ditsmall_e12_s0 epoch_time 168.1797730922699
+ngon_ood_ditsmall_e12_s0 epoch_time 167.966206073761
+ngon_ood_ditsmall_e12_s0 epoch_time 172.91180038452148
+NGON_CHECKPOINT /kaggle/working/ngon_ood_ditsmall_e12_s0.final.pth
+NGON shape=pyr3 n=3 split=in images=100 S=32 ne_med=0.31 ne_img_med=0.31 acc5=0.976 axis_med=0.20 R_n=0.995 peak_k=3 coverage=0.980 eff_modes=0.966 noise=0.16 R_1..16=[0.16 0.17 0.99 0.16 0.17 0.99 0.16 0.17 0.98 0.16 0.17 0.97 0.16 0.17 0.97 0.16] t=9s
+NGON shape=pyr4 n=4 split=in images=100 S=32 ne_med=0.31 ne_img_med=0.31 acc5=0.978 axis_med=0.21 R_n=0.991 peak_k=4 coverage=0.973 eff_modes=0.954 noise=0.16 R_1..16=[0.15 0.15 0.15 0.99 0.15 0.16 0.15 0.98 0.14 0.16 0.15 0.97 0.14 0.16 0.15 0.96] t=17s
+NGON shape=pyr5 n=5 split=in images=100 S=32 ne_med=0.34 ne_img_med=0.34 acc5=0.959 axis_med=0.23 R_n=0.978 peak_k=5 coverage=0.904 eff_modes=0.934 noise=0.16 R_1..16=[0.16 0.16 0.16 0.16 0.98 0.17 0.16 0.16 0.16 0.95 0.17 0.16 0.15 0.16 0.94 0.17] t=25s
+NGON shape=pyr6 n=6 split=in images=100 S=32 ne_med=0.35 ne_img_med=0.35 acc5=0.932 axis_med=0.22 R_n=0.956 peak_k=6 coverage=0.910 eff_modes=0.919 noise=0.16 R_1..16=[0.15 0.16 0.15 0.17 0.15 0.96 0.15 0.17 0.15 0.17 0.15 0.91 0.16 0.18 0.15 0.17] t=33s
+NGON shape=pyr7 n=7 split=interp images=100 S=32 ne_med=0.68 ne_img_med=0.68 acc5=0.882 axis_med=0.33 R_n=0.886 peak_k=7 coverage=0.866 eff_modes=0.914 noise=0.16 R_1..16=[0.15 0.16 0.14 0.15 0.16 0.15 0.89 0.15 0.17 0.15 0.15 0.17 0.14 0.83 0.16 0.17] t=41s
+NGON shape=pyr8 n=8 split=in images=100 S=32 ne_med=0.42 ne_img_med=0.42 acc5=0.855 axis_med=0.23 R_n=0.840 peak_k=8 coverage=0.930 eff_modes=0.894 noise=0.16 R_1..16=[0.15 0.17 0.16 0.15 0.16 0.16 0.15 0.84 0.14 0.17 0.16 0.16 0.16 0.16 0.15 0.79] t=49s
+NGON shape=pyr9 n=9 split=extrap images=100 S=32 ne_med=1.34 ne_img_med=1.36 acc5=0.750 axis_med=0.34 R_n=0.692 peak_k=9 coverage=0.879 eff_modes=0.872 noise=0.16 R_1..16=[0.17 0.15 0.15 0.16 0.16 0.14 0.15 0.16 0.69 0.17 0.16 0.16 0.15 0.17 0.16 0.15] t=57s
+NGON shape=pyr10 n=10 split=extrap images=100 S=32 ne_med=2.56 ne_img_med=2.60 acc5=0.683 axis_med=0.57 R_n=0.586 peak_k=10 coverage=0.847 eff_modes=0.854 noise=0.16 R_1..16=[0.15 0.17 0.16 0.15 0.16 0.17 0.16 0.17 0.16 0.59 0.16 0.16 0.16 0.17 0.17 0.15] t=65s
+NGON shape=pyr11 n=11 split=extrap images=100 S=32 ne_med=4.76 ne_img_med=4.84 acc5=0.521 axis_med=0.76 R_n=0.357 peak_k=11 coverage=0.785 eff_modes=0.826 noise=0.16 R_1..16=[0.15 0.16 0.17 0.18 0.17 0.18 0.17 0.19 0.16 0.18 0.36 0.18 0.16 0.15 0.16 0.16] t=73s
+NGON shape=pyr12 n=12 split=extrap images=100 S=32 ne_med=6.20 ne_img_med=6.19 acc5=0.416 axis_med=0.82 R_n=0.225 peak_k=8 coverage=0.734 eff_modes=0.791 noise=0.16 R_1..16=[0.16 0.16 0.17 0.23 0.18 0.20 0.20 0.24 0.16 0.18 0.17 0.22 0.18 0.17 0.17 0.17] t=81s
+NGON shape=pyr13 n=13 split=extrap images=100 S=32 ne_med=6.51 ne_img_med=6.43 acc5=0.382 axis_med=0.81 R_n=0.197 peak_k=5 coverage=0.644 eff_modes=0.742 noise=0.16 R_1..16=[0.16 0.16 0.17 0.20 0.26 0.22 0.20 0.21 0.22 0.18 0.20 0.17 0.20 0.19 0.17 0.17] t=89s
+NGON_DONE shapes=11 samples=32 kind=flow wall=89s -> /kaggle/working/ngon_ood_ditsmall_e12_s0.ngon.npz
+        pyr3     0.26    1.000    1.000
+        pyr4     0.27    1.000    1.000
+        pyr5     0.29    1.000    1.000
+        pyr6     0.28    0.990    1.000
+        pyr7     0.61    0.950    1.000
+        pyr8     0.38    0.950    1.000
+        pyr9     1.35    0.970    1.000
+       pyr10     2.80    0.920    1.000
+       pyr11     5.64    0.940    1.000
+       pyr12     6.75    1.000    1.000
+       pyr13     6.19    1.000    1.000
+wandb:              epoch_time █▁▄▁▁▄▁▁▄▁▁▄
+wandb:              epoch_time 172.9118
+==== DONE ngon_ood_ditsmall_e12_s0 rc=0 wall=36.3 min
