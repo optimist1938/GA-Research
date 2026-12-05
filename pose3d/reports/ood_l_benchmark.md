@@ -80,9 +80,13 @@ level-5 SO(3) grid):
 
 | run | kernel | model | train views / shape | epochs | seed | status |
 |---|---|---|---|---|---|---|
-| timing pilot (RTX) | `ainursarimov/ngon-ood-pilot` (account14) | all three | 1,000 | 1 | 0 | queued 16:08 UTC |
-| timing pilot (RTX, repush after 10 min queued) | `samson12345423/ngon-ood-pilot` (account2) | all three | 1,000 | 1 | 0 | queued 16:22 |
-| timing pilot (T4 fallback) | `valeriykryuchin/ngon-ood-pilot-t4` (account10) | all three | 500 | 1 | 0 | queued 16:33 |
+| timing pilot (RTX) | `ainursarimov/ngon-ood-pilot` (account14) | all three | 1,000 | 1 | 0 | never started (Kaggle queue); superseded by a CPU no-op |
+| timing pilot (RTX) | `samson12345423/ngon-ood-pilot` (account2) | all three | 1,000 | 1 | 0 | same |
+| timing pilot (T4) | `valeriykryuchin/ngon-ood-pilot-t4` (account10) | all three | 500 | 1 | 0 | same |
+| main | `ainursarimov/ngon-ood-cos-s0` (account14) | GATr-cos | 10,000 | 12 | 0 | queued 16:47 UTC |
+| main | `arynabiaroza/ngon-ood-dit-s0` (account11), runs in order | Wigner-D L=8, then DiT-geobias | 10,000 | 12 | 0 | queued 16:49 UTC |
+
+One seed per model (the user's choice for now).
 
 ## 4. Results
 
