@@ -1,0 +1,9 @@
+# Obsidian per-device state (not shared)
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/workspace*.json
+.obsidian/cache
+.trash/
+# Plugin code is downloaded by Obsidian (see README, "Reinstalling the Git plugin"); only its manifest and settings are tracked
+.obsidian/plugins/*/main.js
+.obsidian/plugins/*/styles.css
