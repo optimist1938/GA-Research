@@ -153,7 +153,7 @@ Each attaches `ga-research-offline-deps`, the account's `ga-research-offline-dep
 | `syfry5suvzovvakmuj/eqb-b-wignerd` | Wigner-D (1); Wigner-D full-roll reference (0) | seed check; reference | done, 16.3 + 16.0 min |
 | `grig0ryz/eqb-b-wignerd` | the same two runs | repush duplicate | done |
 | `samson12345423/eqb-b-dit-geobias` | DiT-geobias (1); DiT-geobias full-roll reference (0) | seed check; reference | done, 27.2 + __DITREF_MIN__ min |
-| `samson12345423/eqb-b-gatr-cos` | GATr-cos (1); GATr-cos full-roll reference (0) | seed check; reference | done, __GSEED1_MIN__ + __GREF_MIN__ min |
+| `samson12345423/eqb-b-gatr-cos` | GATr-cos (1); GATr-cos full-roll reference (0) | seed check; reference | done, 38.2 + __GREF_MIN__ min |
 | `avgurpetrovich/eqb-gatr-cos120` | GATr-cos (0), inverse temperature start 120 / cap 1000 | temperature ablation | done, 38.6 min |
 
 The full-roll references use θ = 180° and `--symsol_train_views 7600`, run name `eqb_<model>_polar_t180_e40_s0_ref7600`.
@@ -231,7 +231,7 @@ the OOD error equals the in-distribution error and the roll curve is flat.
 
 | model | all in-dist | all OOD | all views | roll curve 0° / 90° / 180° |
 |---|---|---|---|---|
-| GATr-cos | __GS1_ID__ | __GS1_OOD__ | __GS1_ALL__ | __GS1_CURVE__ |
+| GATr-cos | 0.52 | 0.51 | 0.52 (acc@15 0.978) | 0.55 / 0.53 / 0.50 |
 | Wigner-D | 0.59 | 0.55 | 0.56 | 0.58 / 0.56 / 0.58 (account1); 0.55 / 0.53 / 0.54 (account5 copy) |
 | DiT-geobias | 0.55 | 74.9 | 55.4 | 0.54 / 63.5 / 85.6 |
 
@@ -250,10 +250,13 @@ agree to within 0.01° for the equivariant models and 1° for DiT-geobias (OOD 6
    (0.51°), but its error rises smoothly with the roll offset: 2.7° at 15°, 13° at 45°, 56° at 90° and 88° at 180°.
    Its OOD median, 66°, is near chance: about 90° for the cone and 57° for the cylinder. The full-roll reference shows
    the model can learn every roll when it sees them (__DITREF__), so the failure is due to the held-out rolls alone.
-3. **GATr-cos versus Wigner-D is a tie, not the hoped-for GATr-cos ≥ Wigner-D.** The 0.03° OOD difference is smaller
-   than the run-to-run spread (seed 1: __GS1_OOD__ vs 0.55). The difference also depends on the shape: GATr-cos is
-   better on the cone (0.49 vs 0.56 OOD), Wigner-D on the cylinder (0.55 vs 0.78). The honest order is
-   **GATr-cos ≈ Wigner-D > DiT-geobias**.
+3. **GATr-cos versus Wigner-D is a tie, not the hoped-for GATr-cos ≥ Wigner-D.** Their order flips between seeds:
+   OOD medians are 0.58 (GATr-cos) vs 0.55 (Wigner-D) for seed 0, and 0.51 vs 0.55 for seed 1. The ranking also
+   depends on the shape. GATr-cos is better on the cone (OOD 0.49 / 0.44 vs Wigner-D 0.56 / 0.54); Wigner-D is better
+   on the cylinder (0.55 vs 0.78 / 0.68). GATr-cos also has a heavier tail: acc@15 is 0.997 / 0.979 against 1.000,
+   and the mean error is 1.2–1.6° against 0.57°. Most of that tail is on the cylinder, and it is the same in and out
+   of distribution, so it is not an equivariance failure. The honest order is **GATr-cos ≈ Wigner-D > DiT-geobias**.
+   On median error GATr-cos is equal or better; on the tail Wigner-D is better.
 4. **The benchmark separates equivariant from non-equivariant models, and ceilings out among the equivariant ones.**
    Both equivariant heads sit at about 0.55°, which is about a third of the Wigner-D grid spacing (1.9°) and where the
    two-seed spread is already a few hundredths of a degree. A harder version is needed to rank equivariant heads against each other:
