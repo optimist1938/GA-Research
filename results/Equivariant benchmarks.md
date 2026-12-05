@@ -22,27 +22,22 @@ MRE = mean over classes of the per-class median rotation error (°), lower is be
 | DiT | 19.42 | 111.90 | 33.26 | 34.31 |
 | DiT + bias | — | — | — | — |
 
-## 3. hsym: untextured CAD renders, full train, random SO(3) poses
+## 3. hsym: untextured CAD renders
 
-Test sets: `uniform` = random rotations, `orig` = annotated pose. "10 cl" = without bottle and diningtable; "12 cl" = all classes, plain scoring; "sym" = all 12 classes, symmetry-aware (identical-looking poses count as correct).
+One training per model on all renders (each object: 1 in its annotated pose + 4 in random poses, mixed). One evaluation on the validation set, reported on its two halves: **random poses** (5,236 images, the hard test) and **annotated poses** (1,309 images).
+10 cl = without bottle and diningtable · 12 cl = all classes · sym = all classes, identical-looking poses count as correct.
 
-| model | uniform, 10 cl | uniform, 12 cl | uniform, sym | orig, 10 cl | orig, 12 cl | orig, sym |
-|---|---|---|---|---|---|---|
-| GATr-cos | **1.17** | **9.99** | **1.11** | **0.70** | **0.70** | **0.65** |
-| DiT | 2.05 | 16.26 | 1.97 | 0.92 | 0.96 | 0.87 |
-| Wigner-D | 2.64 | 13.05 | 2.82 | 1.42 | 1.44 | 1.38 |
-| Image2Sphere | 3.44 | 18.64 | 3.29 | 2.41 | 2.51 | 2.42 |
-| DiT + bias | — | — | — | — | — | — |
+| model | train data | random, 10 cl | random, 12 cl | random, sym | annotated, 10 cl | annotated, 12 cl | annotated, sym |
+|---|---|---|---|---|---|---|---|
+| GATr-cos | 10 % | **7.64** | **19.42** | **7.13** | **3.37** | **3.45** | **3.25** |
+| DiT + bias | 10 % | 15.92 | 26.34 | 15.35 | 4.54 | 5.06 | 4.52 |
+| DiT | 10 % | 18.51 | 28.86 | 18.41 | 4.98 | 5.38 | 5.12 |
+| GATr-cos | 100 % | **1.17** | **9.99** | **1.11** | **0.70** | **0.70** | **0.65** |
+| Wigner-D | 100 % | 2.64 | 13.05 | 2.82 | 1.42 | 1.44 | 1.38 |
+| DiT | 100 % | 2.05 | 16.26 | 1.97 | 0.92 | 0.96 | 0.87 |
+| Image2Sphere | 100 % | 3.44 | 18.64 | 3.29 | 2.41 | 2.51 | 2.42 |
 
-## 4. hsym10: same as 3, 10 % train (1,837 objects), RTX
-
-| model | uniform, 10 cl | uniform, 12 cl | uniform, sym | orig, 10 cl | orig, 12 cl | orig, sym |
-|---|---|---|---|---|---|---|
-| GATr-cos | **7.64** | **19.42** | **7.13** | **3.37** | **3.45** | **3.25** |
-| DiT + bias | 15.92 | 26.34 | 15.35 | 4.54 | 5.06 | 4.52 |
-| DiT | 18.51 | 28.86 | 18.41 | 4.98 | 5.38 | 5.12 |
-
-## 5. Bottles on real Pascal (full train, upright): plain vs symmetry-aware
+## 4. Bottles on real Pascal (full train, upright): plain vs symmetry-aware
 
 | model | MRE plain | MRE sym |
 |---|---|---|
@@ -51,7 +46,7 @@ Test sets: `uniform` = random rotations, `orig` = annotated pose. "10 cl" = with
 | GATr-cos | 9.25 | 9.19 |
 | Image2Sphere | 9.81 | 9.75 |
 
-## 6. Zero-shot roll: full Pascal, trained upright, tested rolled (MRE by roll angle)
+## 5. Zero-shot roll: full Pascal, trained upright, tested rolled (MRE by roll angle)
 
 | model | 0–10° | 10–30° | 30–60° | 60–90° | 90–180° |
 |---|---|---|---|---|---|
