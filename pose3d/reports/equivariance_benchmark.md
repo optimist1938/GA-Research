@@ -161,4 +161,33 @@ pipeline measures what it should:
 
 ## 3. Results
 
+### 3.1 Seed 0 (pilot; θ = 30°, 40 epochs, polar front end)
+
+Final evaluation on all 10,000 test views. Median error in degrees, acc@15 in brackets. "In-dist" = d_min < 5°, OOD =
+d_min > 20°.
+
+| model | cone in-dist | cone OOD | cyl in-dist | cyl OOD | all in-dist | **all OOD** | all views |
+|---|---|---|---|---|---|---|---|
+| GATr-cos | 0.49 (1.000) | 0.49 (1.000) | 0.76 (0.997) | 0.78 (0.994) | 0.58 (0.999) | **0.58 (0.997)** | 0.58 (0.998) |
+| Wigner-D | 0.61 (1.000) | 0.56 (1.000) | 0.57 (1.000) | 0.55 (1.000) | 0.58 (1.000) | **0.55 (1.000)** | 0.56 (1.000) |
+| DiT-geobias | 0.48 (0.999) | 72.2 (0.001) | 0.55 (0.902) | 58.8 (0.080) | 0.51 (0.949) | **66.4 (0.038)** | 50.0 (0.281) |
+
+Roll curve: median error over 200 in-distribution views (100 per shape), rolled in the image by α:
+
+| α (deg) | 0 | 15 | 30 | 45 | 60 | 90 | 120 | 150 | 180 | 240 | 300 | 330 | 345 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| GATr-cos | 0.60 | 0.61 | 0.62 | 0.62 | 0.64 | 0.59 | 0.61 | 0.60 | 0.62 | 0.63 | 0.61 | 0.60 | 0.66 |
+| Wigner-D | 0.62 | 0.62 | 0.63 | 0.61 | 0.63 | 0.55 | 0.60 | 0.59 | 0.63 | 0.63 | 0.60 | 0.59 | 0.63 |
+| DiT-geobias | 0.47 | 2.70 | 6.62 | 13.3 | 25.8 | 56.0 | 78.5 | 86.4 | 88.0 | 79.5 | 27.9 | 8.21 | 2.75 |
+
+Reproducibility. Kaggle queueing made the pilots run twice with the same seed (accounts 1/2 and 5/9). The repeats are
+not bit-identical (GPU nondeterminism), but they agree:
+- Wigner-D: 0.59 / 0.56 in-dist / OOD (account5) vs 0.58 / 0.55 (account1).
+- GATr-cos: the same trajectory, with the same plateau near 30° until epoch 10, then convergence.
+
+Training dynamics. GATr-cos sits at about 31° for the first 10 epochs, with acc@15 0.25 even in distribution, then
+drops to 1.5° by epoch 15 and 0.57° by epoch 40. Both seed-0 repeats do this. Wigner-D is at 1.2° after 5 epochs.
+DiT-geobias plateaus at about 44° on the whole test set by epoch 10. That is its in-distribution accuracy plus a
+failure on every unseen roll.
+
 ## 4. Conclusions
