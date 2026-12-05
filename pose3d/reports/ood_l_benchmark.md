@@ -85,7 +85,7 @@ level-5 SO(3) grid):
 | timing pilot (T4) | `valeriykryuchin/ngon-ood-pilot-t4` (account10) | all three | 500 | 1 | 0 | same |
 | main | `ainursarimov/ngon-ood-cos-s0` (account14, version 3) | GATr-cos | 10,000 | 12 | 0 | done 17:45 UTC, 38 min |
 | main | `arynabiaroza/ngon-ood-dit-s0` (account11, version 2), runs in order | Wigner-D L=8, then DiT-geobias | 10,000 | 12 | 0 | done 17:31 UTC (9 + 33 min) |
-| control | `ainursarimov/ngon-ood-wd-ctrl` (account14) | Wigner-D L=8 and L=16, 40 epochs each | 10,000 | 40 | 0 | queued 17:45 UTC |
+| control | `ainursarimov/ngon-ood-wd-ctrl` (account14) | Wigner-D L=8 and L=16, 40 epochs each | 10,000 | 40 | 0 | queued 17:45, running by 18:30 UTC |
 | control | `arynabiaroza/ngon-ood-cos-wide` (account11) | GATr-cos, 16 mv / 128 s channels | 10,000 | 12 | 0 | queued 17:59 UTC |
 | control | `ainursarimov/ngon-ood-dit-small` (account14) | DiT-geobias, dim 21, 8 heads | 10,000 | 12 | 0 | queued 18:05 UTC |
 
