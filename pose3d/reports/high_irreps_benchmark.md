@@ -174,7 +174,7 @@ Mechanism, per shape: axis error (median, deg) / twist-spectrum peak c_n / modes
    pyr7 on, with the axis found. So the anchors work, and a bad L = 6 number is a band-limit failure.
 2. **Wigner-D L = 14 can represent n <= 14 but has not learned it in 10 epochs.** It has solved pyr7 (1.75 deg) and
    pyr8 (2.94 deg), is half-way on pyr9, and is at the guessing level from pyr10 on. Its validation median was still
-   falling at the last epoch (5.8, 4.2, 3.6, 3.5 deg at epochs 4..10). So it learns the low degrees first and runs out of
+   falling at the end (5.8, 4.2, 3.6 deg at epochs 6, 8, 10; 3.5 deg in the final validation). So it learns the low degrees first and runs out of
    steps. Note that it trained for 26 min against DiT's 59, because epochs are matched, not wall time.
 3. **DiT-geobias solves all ten shapes with the full multimodal density.** Its twist spectrum peaks at c_n = 0.81..0.99,
    and the 32 samples land on 11.6 of 13 equivalent poses for pyr13. **s = 30 does almost as well as s = 120** (0.34 vs
