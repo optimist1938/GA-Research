@@ -31,8 +31,8 @@ MRE over the whole validation set (6,545 renders), all 12 classes; a symmetric o
 | GATr-cos | **6.25** | **1.02** |
 | DiT + bias | 12.32 | — |
 | DiT | 14.68 | 1.74 |
-| Wigner-D | — | 2.50 |
-| Image2Sphere | — | 3.08 |
+| Wigner-D | 18.74 | 2.50 |
+| Image2Sphere | 24.37 | 3.08 |
 
 ## 4. Bottles on real Pascal (full train, upright): plain vs symmetry-aware
 
