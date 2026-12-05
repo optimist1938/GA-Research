@@ -92,6 +92,8 @@ def wigner_err(model, x, x2, alpha, n=256):
 
     def score(img, rots):
         psi = model.forward(img).squeeze(1)
+        if getattr(model, "transpose_labels", False):     # the polar Wigner-D scores at R^T (models/wignerd.py)
+            rots = rots.transpose(-1, -2)
         return (psi @ so3_utils.flat_wigner(model.lmax, *o3.matrix_to_angles(rots)).T).squeeze(0)
 
     s, sr, s2 = score(x, R), score(xr, Q @ R), score(x2, R)

@@ -101,9 +101,9 @@ def polar_directions(k: int, m: int, height: int, width: int, r_max: float = 1.0
     return torch.stack([sb * torch.cos(pp), sb * torch.sin(pp), cb], -1).reshape(-1, 3)
 
 
-def roll_image(img: torch.Tensor, alpha: float) -> torch.Tensor:
+def roll_image(img: torch.Tensor, alpha: float, fill: float = 0.0) -> torch.Tensor:
     """The image turned by alpha radians about its centre, from e1 (columns) towards e2 (rows): R -> R_z(alpha) R.
-    Corners that come from outside read 1 (SYMSOL's white background) through a 0/1 mask."""
+    Corners that come from outside read `fill` (0: SYMSOL's background is black) through a 0/1 mask."""
     c, s = math.cos(alpha), math.sin(alpha)
     # output pixel p reads input pixel R_z(-alpha) p
     theta = torch.tensor([[c, s, 0.0], [-s, c, 0.0]], dtype=img.dtype, device=img.device)
@@ -111,7 +111,7 @@ def roll_image(img: torch.Tensor, alpha: float) -> torch.Tensor:
     out = F.grid_sample(img, grid, mode="bilinear", padding_mode="zeros", align_corners=False)
     mask = F.grid_sample(torch.ones_like(img[:, :1]), grid, mode="bilinear", padding_mode="zeros",
                          align_corners=False)
-    return out + (1 - mask)
+    return out + fill * (1 - mask)
 
 
 def rot_z(alpha: float, dtype=torch.float32) -> torch.Tensor:

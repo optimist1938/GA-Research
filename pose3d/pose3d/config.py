@@ -352,6 +352,12 @@ class DataConfig:
     symsol_shapes: str = ""
     symsol_test_shapes: str = ""
     symsol_max_tilt: Optional[float] = None
+    # Roll hold-out (equivariance benchmark, datasets/symsol_roll.py, reports/equivariance_benchmark.md): train only on
+    # the views whose camera roll (azimuth of the symmetry axis in the image) lies in [-symsol_roll_max, symsol_roll_max]
+    # degrees; test on the whole test set, each view labelled with d_min, its SO(3)/G distance to the nearest training
+    # view. The final evaluation then reports the error per d_min bin (EQB_RESULT line). Cone and cylinder only
+    # (--symsol_set 5). None: off.
+    symsol_roll_max: Optional[float] = None
     # N-gon final evaluation (engine/ngon_eval.py): samples drawn per test image for the twist spectrum and mode shares.
     ngon_eval_samples: int = 64
 
