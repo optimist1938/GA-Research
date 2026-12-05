@@ -1,0 +1,18 @@
+{
+  "commitMessage": "results: vault update {{date}}",
+  "autoCommitMessage": "results: vault update {{date}}",
+  "commitDateFormat": "YYYY-MM-DD HH:mm",
+  "autoSaveInterval": 10,
+  "autoPushInterval": 0,
+  "autoPullInterval": 0,
+  "autoPullOnBoot": true,
+  "differentIntervalCommitAndPush": false,
+  "disablePush": false,
+  "pullBeforePush": true,
+  "syncMethod": "rebase",
+  "rebaseAutoStash": "enabled",
+  "limitToVault": true,
+  "autoBackupAfterFileChange": false,
+  "disablePopupsForNoChanges": true,
+  "showStatusBar": true
+}
