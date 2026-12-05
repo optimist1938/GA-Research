@@ -352,8 +352,12 @@ class DataConfig:
     symsol_shapes: str = ""
     symsol_test_shapes: str = ""
     symsol_max_tilt: Optional[float] = None
-    # N-gon final evaluation (engine/ngon_eval.py): samples drawn per test image for the twist spectrum and mode shares.
-    ngon_eval_samples: int = 64
+    # N-gon final evaluation (engine/ngon_eval.py), run before the usual final evaluation when symsol_shapes is set:
+    # ngon_eval_samples rotations drawn per test image (0: skip it) for the twist spectrum and the mode shares, on the
+    # first ngon_eval_views test images of every test shape, ngon_eval_batch images per forward pass.
+    ngon_eval_samples: int = 32
+    ngon_eval_views: int = 100
+    ngon_eval_batch: int = 16
 
 
 @dataclass

@@ -378,6 +378,15 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
             print(f"SYM_CHECKPOINT {target}", flush=True)
         final_sym_evaluation(eval_model, cfg, run)
         return eval_model
+    if cfg.data.symsol_shapes and cfg.data.ngon_eval_samples > 0:
+        # N-gon benchmarks: the weights first (a session that dies in an evaluation keeps them), then the symmetry of
+        # the predicted distribution per test shape (engine/ngon_eval.py), then the usual final evaluation.
+        if is_main():
+            from pose3d.engine.ngon_eval import ngon_evaluation
+            target = out_dir(cfg) / f"{cfg.run.run_name or 'ngon'}.final.pth"
+            torch.save({"model": eval_model.state_dict(), "config": cfg.to_dict()}, target)
+            print(f"NGON_CHECKPOINT {target}", flush=True)
+            ngon_evaluation(eval_model, cfg, run)
     final_evaluation(eval_model, val_loader, run, cfg, raw_model=model if ema is not None else None)
     log_viz(eval_model, val_loader, run, cfg, final=True, commit=True)
     if cfg.run.dataset == "symsol" and hasattr(eval_model, "grid_logits") and is_main():
