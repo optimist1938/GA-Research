@@ -121,6 +121,7 @@ COMPETITION_ACCELERATORS: Dict[str, frozenset] = {
     "rtx6000": frozenset({
         "arc-prize-2026-arc-agi-3",
         "nvidia-nemotron-model-reasoning-challenge",
+        "generalist-gaming-agent",  # closes 2027-03-01; needs internet off
     }),
     "l4": frozenset({
         "gemma-4-developer-agent",
