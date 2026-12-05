@@ -83,8 +83,11 @@ level-5 SO(3) grid):
 | timing pilot (RTX) | `ainursarimov/ngon-ood-pilot` (account14) | all three | 1,000 | 1 | 0 | never started (Kaggle queue); superseded by a CPU no-op |
 | timing pilot (RTX) | `samson12345423/ngon-ood-pilot` (account2) | all three | 1,000 | 1 | 0 | same |
 | timing pilot (T4) | `valeriykryuchin/ngon-ood-pilot-t4` (account10) | all three | 500 | 1 | 0 | same |
-| main | `ainursarimov/ngon-ood-cos-s0` (account14) | GATr-cos | 10,000 | 12 | 0 | queued 16:47 UTC |
-| main | `arynabiaroza/ngon-ood-dit-s0` (account11), runs in order | Wigner-D L=8, then DiT-geobias | 10,000 | 12 | 0 | queued 16:49 UTC |
+| main | `ainursarimov/ngon-ood-cos-s0` (account14, version 3) | GATr-cos | 10,000 | 12 | 0 | done 17:45 UTC, 38 min |
+| main | `arynabiaroza/ngon-ood-dit-s0` (account11, version 2), runs in order | Wigner-D L=8, then DiT-geobias | 10,000 | 12 | 0 | done 17:31 UTC (9 + 33 min) |
+| control | `ainursarimov/ngon-ood-wd-ctrl` (account14) | Wigner-D L=8 and L=16, 40 epochs each | 10,000 | 40 | 0 | queued 17:45 UTC |
+| control | `ngon-ood-cos-wide` | GATr-cos, 16 mv / 128 s channels | 10,000 | 12 | 0 | waiting for a GPU slot |
+| control | `ngon-ood-dit-small` | DiT-geobias, dim 21, 8 heads | 10,000 | 12 | 0 | waiting for a GPU slot |
 
 One seed per model (the user's choice for now).
 
@@ -192,7 +195,45 @@ R_k) separate "knows the order" from "knows where the vertices are":
 
 *(pending: L = 8 for 40 epochs, compute-matched; L = 16 for 40 epochs, band covering every test n)*
 
-## 5. Notes
+### 4.6 Capacity-swapped flows (`ngon-ood-cos-wide`, `ngon-ood-dit-small`)
+
+*(pending: GATr-cos with the Pascal widths, 16 multivector / 128 scalar channels; DiT-geobias at dim 21, 8 heads, about
+GATr's parameter count)*
+
+## 5. Comparison with DORE and conclusions (seed 0; corrections pending, section 4.5-4.6)
+
+**Ranking on unseen orders, by aligned error (medoid, deg; lower is better; ring guess = 90/n):**
+
+| unseen n | ring guess | Wigner-D L = 8 (DORE-style) | GATr-cos | DiT-geobias |
+|---|---|---|---|---|
+| 7 (interp) | 12.9 | 22.3 (6-fold answer) | 5.3 (half aligned) | **0.28** |
+| 9 | 10.0 | 7.8 (flat ring) | 8.3 (9-fold, wrong turn) | **0.57** |
+| 10 | 9.0 | 8.0 (flat ring) | 13.2 (10-fold, half a period off) | **2.87** |
+| 11 | 8.2 | 5.3 (flat ring) | 9.3 (8-fold answer) | **4.53** |
+| 12 | 7.5 | 9.3 (flat ring) | 6.6 (8-fold answer) | 7.5 (4-fold answer) |
+| 13 | 6.9 | 6.1 (flat ring) | 7.1 (8-fold answer) | 7.6 (4-fold answer) |
+
+The order that comes out is **DiT-geobias > GATr-cos ~ Wigner-D**, not the hoped-for GATr >= DiT > Wigner-D.
+
+* **DORE's limitation is real and visible.** A spectral head with the band set from the training symmetries (L = 8)
+  outputs a flat ring for every test order above the band (9..13): its turn is a guess, exactly Prop. 1 of DORE. Inside
+  the band it still fails on the unseen 7-gon by answering the nearest training order (6). A band-free flow can do
+  better: DiT-geobias recovers order *and* turn of unseen 7-, 9- and 10-gons (A_n 0.99 / 0.89 / 0.61) and half of the
+  11-gons, i.e. up to ~1.4 x the largest training order, beyond any band DORE's rule would pick from these training shapes.
+* **The advantage is not specific to the equivariant GATr field here.** GATr-cos learns the *order* of unseen 9- and
+  10-gons (n-fold structure in 100 % / 86 % of images) but not where the vertices are, and falls back to the largest
+  training order (8) beyond that; its attention temperatures did not rise during training (median ~111 from 120), so
+  training on n <= 8 does not by itself sharpen it toward l = 13.
+* **Why an equivariant field is not guaranteed to transfer here** (the theory of the earlier sessions): an n-fold output
+  for an unseen n is guaranteed only if the symmetry acts on the input and the whole pipeline commutes with it. In the
+  bottom view the n-fold symmetry is an image roll, and the ResNet -> HEALPix front end is not roll-equivariant, so any
+  transfer, GATr's or DiT's, is learned rather than built in.
+* **Caveats.** One seed per model. GATr-cos's vector field is 12 x smaller than DiT-geobias's (0.10 M vs 1.16 M
+  parameters) and learned more slowly (40 deg vs 1.7 deg after epoch 1); the capacity-swapped runs of 4.6 test whether
+  this explains the gap. Wigner-D trained 7 min vs 33 / 38 min for the flows; 4.5 has the compute-matched and L = 16
+  controls. DiT-geobias uses s = 120; its soft band (~sqrt(2 s) ~ 15) is above every test order.
+
+## 6. Notes
 
 * `tests/test_symsol_chile.py`: 6 of its 10 tests fail on this branch (they test the SYMSOL-CHILE set numbers 5..13 of
   `datasets/symsol.py`, which this branch does not carry); the renderer tests that `ngon.py` relies on pass.
