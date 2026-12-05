@@ -297,8 +297,8 @@ survives the controls: compute-matched and band-widened Wigner-D (4.5) and size-
   transfer, GATr's or DiT's, is learned rather than built in.
 * **Caveats.** One seed per model (the user's choice for now), so differences of a few tenths of a degree, and
   anything at 12-13, are not resolved. Field size does not explain the DiT / GATr gap: DiT at GATr's size still
-  extrapolates, GATr at ~DiT's size does not (4.6). Wigner-D at 40 epochs (27-48 min, more than the flows' 33-73 min
-  only for L = 16) behaves as at 12 (4.5). All models see the same 12 epochs (Wigner-D controls: 40); none was tuned
+  extrapolates, GATr at ~DiT's size does not (4.6). Wigner-D at 40 epochs (27 / 48 min wall, in the range of the flows'
+  33-73 min) behaves as at 12 (4.5). All models see the same 12 epochs (Wigner-D controls: 40); none was tuned
   for extrapolation. DiT-geobias ran at the default s = 30 (an earlier draft said 120; the logged config of both DiT kernels shows
   `dit_geobias_scale=30.0`). The heuristic soft scale sqrt(2 s) ~ 8 of one bias term sits at the edge of the training
   orders, yet DiT resolves order 9 in phase (A_9 = 0.89): stacked layers and the learned logits are not limited by it.
