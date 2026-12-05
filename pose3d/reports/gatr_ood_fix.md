@@ -32,7 +32,9 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
   `avgurpetrovich/gatr-ood-hirrb-cospolar` (G4), `avgurpetrovich/gatr-ood-dev-ditboth` (G5). ETA ~22:20-22:32.
 * 22:33 UTC: batch 2 done (section 5). **G1 (`frame_both`) transfers: A_7 0.91, A_8 0.82 (DiT-geobias 0.85-0.86 /
   0.51-0.57)**; selected by the dev rule. G4 (`frame_polar`, 10 orders at once) still stalls. Final-run plan
-  declared (6.1), awaiting approval.
+  declared (6.1).
+* 22:58 UTC: lean plan approved and launched: F1 (OOD-L final, GATr-cos + frame_both) and H1 (high-irreps bottom view,
+  GATr-cos + frame_both). Branch `origin/high-irreps-benchmark` merged for H1's recipe and evaluation.
 
   Meaning of `frame_both`: the bivector part of pose channel i holds dual(R e_i), which for a rotation frame equals the
   oriented plane of the other two axes (R e2 ^ R e3, R e3 ^ R e1, R e1 ^ R e2): the plane one turns in when spinning
@@ -242,6 +244,19 @@ majority of 9..13, or it wins only while failing the in-distribution limit (medo
 be checked first; separate approval. Optional robustness replicate: seed 1 of F1 and F2.
 
 **Capacity caveat:** DiT-geobias has 1.16 M field parameters, GATr-cos 0.10 M.
+
+**Decision (user, 22:55 UTC): lean plan.** Only the frozen GATr configuration is run; DiT-geobias and Wigner-D are
+compared through their existing runs of the same recipe and data (`ood_l_benchmark.md` 4.1, 4.2; `high_irreps_benchmark.md`).
+Why this reuse is fair: Wigner-D has no pose token, so `frame_both` does not touch it; DiT reads the pose through one
+linear layer, for which the duals add nothing, and the dev control G5 measured no effect (A_7 0.85 vs 0.86, A_8 0.57
+vs 0.51). The remaining objection, that DiT never ran with `frame_both` on 9..13, is stated here rather than removed.
+
+| # | kernel | run | ETA |
+|---|---|---|---|
+| F1 | `grig0ryz/gatr-ood-final-cosboth` | OOD-L original split, GATr-cos + `frame_both`, snapshot `30b3a64c55` | ~23:36 UTC |
+| H1 | `avgurpetrovich/gatr-ood-hirr-cosboth` | high-irreps bottom view, the benchmark's `gatr_cos` recipe + `frame_both`, its own evaluation (`scripts/hirr_eval.py`), code `3f54266` (this branch with `origin/high-irreps-benchmark` merged) | ~00:00 UTC |
+
+H1 involves no tuning on the high-irreps data: the configuration was frozen on OOD-L dev orders.
 
 ## 7. Independent fairness audit
 
