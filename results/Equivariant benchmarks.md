@@ -34,13 +34,13 @@ Test sets: `uniform` = random rotations, `orig` = annotated pose. "sym" = symmet
 | Image2Sphere | 3.44 | 3.29 | 2.41 | 2.42 |
 | DiT + bias | — | — | — | — |
 
-## 4. hsym10: same as 3, 10 % train (1,837 objects), RTX (running)
+## 4. hsym10: same as 3, 10 % train (1,837 objects), RTX
 
-| model | uniform + orig, 10 cl | uniform, sym | orig, sym |
-|---|---|---|---|
-| DiT | 15.23 | pending | pending |
-| GATr-cos | running | | |
-| DiT + bias | running | | |
+| model | uniform, 10 cl | uniform, sym | orig, 10 cl | orig, sym |
+|---|---|---|---|---|
+| GATr-cos | **7.64** | **7.13** | **3.37** | **3.25** |
+| DiT | 18.51 | 18.41 | 4.98 | 5.12 |
+| DiT + bias | running | | | |
 
 ## 5. Bottles on real Pascal (full train, upright): plain vs symmetry-aware
 
