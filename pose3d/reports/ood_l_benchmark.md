@@ -143,11 +143,52 @@ noise alone, to ~0.8 at n = 11..13, so the coverage of 7..11 is that of an even 
   or hold (1.4 -> 0.3, 2.3 -> 0.6, 2.6 -> 2.5). Training longer on n <= 8 sharpens what it knows and erodes the far
   extrapolation.
 
-### 4.3 GATr-cos, 12 epochs (`ainursarimov/ngon-ood-cos-s0`; ~497 s/epoch)
+### 4.3 GATr-cos (Scaled GATr), 12 epochs (`ainursarimov/ngon-ood-cos-s0`; 147 s/epoch after a 497 s first epoch, 38 min wall)
 
-*(pending; epoch 1: 40.5 deg overall median)*
+| | pyr3 | pyr4 | pyr5 | pyr6 | **pyr7** | pyr8 | **pyr9** | **pyr10** | **pyr11** | **pyr12** | **pyr13** |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| split | in | in | in | in | interp | in | extrap | extrap | extrap | extrap | extrap |
+| medoid (deg) | 0.33 | 0.45 | 0.48 | 0.34 | **5.32** | 0.47 | **8.25** | **13.16** | **9.34** | 6.61 | 7.14 |
+| ring guess 90/n | 30.0 | 22.5 | 18.0 | 15.0 | 12.9 | 11.3 | 10.0 | 9.0 | 8.2 | 7.5 | 6.9 |
+| samples: ne_med | 0.42 | 0.44 | 0.45 | 0.39 | 5.27 | 0.49 | 7.80 | 13.01 | 9.43 | 7.50 | 6.95 |
+| samples: axis_med | 0.24 | 0.21 | 0.21 | 0.20 | 0.30 | 0.26 | 0.30 | 0.30 | 0.29 | 0.27 | 0.28 |
+| twist spectrum peak k | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | **8** | **8** | **8** |
+| R_n | 0.99 | 1.00 | 0.99 | 0.99 | 0.56 | 0.95 | 0.77 | 0.57 | 0.21 | 0.17 | 0.16 |
 
-### 4.4 Wigner-D controls (`ngon-ood-wd-ctrl`)
+Learned inverse temperatures at the end (start 120, cap 1000; 4 blocks x 8 heads): 103..118, median ~111. **Training on
+n <= 8 did not sharpen the attention**; it drifted slightly down.
+
+### 4.4 Phase-aware view of the samples (`scripts/ngon_posthoc.py` on the three `.ngon.npz`; `ood_l_logs/posthoc_phase_metrics.md`)
+
+R_n only says the samples form *some* n-fold set; it does not say whether that set sits at the true turn. A_n
+(aligned n-fold strength, 1 = the n-fold set at the right turn, 0 = at a random turn or absent), psi (the turn offset of
+the predicted n-fold set; random gives median 90/n) and the per-image dominant order (the k in 3..16 with the largest
+R_k) separate "knows the order" from "knows where the vertices are":
+
+| model | metric | pyr7 | pyr9 | pyr10 | pyr11 | pyr12 | pyr13 |
+|---|---|---|---|---|---|---|---|
+| DiT-geobias | A_n | **0.99** | **0.89** | **0.61** | 0.30 | 0.08 | 0.01 |
+| | median offset (deg) | 0.13 | 0.27 | 0.71 | 1.83 | 3.84 | 6.90 |
+| | images whose dominant order is n | 0.95 | 1.00 | 0.99 | 0.47 | 0.05 | 0.01 |
+| | ... is a training order != n | 0.00 | 0.00 | 0.00 | 0.25 | 0.80 (k = 4) | 0.91 (k = 4) |
+| GATr-cos | A_n | 0.51 | 0.27 | **-0.43** | -0.12 | 0.00 | 0.00 |
+| | median offset (deg) | 2.67 | 7.69 | **14.07** | 12.30 | 7.94 | 6.70 |
+| | images whose dominant order is n | 0.82 | **1.00** | 0.86 | 0.06 | 0.01 | 0.00 |
+| | ... is a training order != n | 0.10 | 0.00 | 0.11 | 0.54 (k = 8) | 0.76 (k = 8) | 0.58 (k = 8) |
+| Wigner-D L = 8 | A_n | 0.01 | 0.00 | 0.01 | 0.00 | -0.01 | 0.00 |
+| | median offset (deg) | 12.2 | 10.1 | 9.0 | 8.0 | 8.0 | 7.4 |
+| random offset (90/n) | | 12.9 | 10.0 | 9.0 | 8.2 | 7.5 | 6.9 |
+
+* **DiT-geobias** knows both the order and where the vertices are for unseen n = 7, 9, 10 (A_n 0.99 / 0.89 / 0.61, offsets
+  under 1 deg), half of the 11-gon images, and gives up at 12 / 13 with a 4-fold answer (a training order).
+* **GATr-cos** knows the *order* of the unseen 9- and 10-gons (dominant order = n in 100 % / 86 % of images) but puts the
+  n-fold set at the wrong turn: random on pyr9 (offset 7.7 ~ 10.0), and on pyr10 **systematically half a period off**
+  (offset 14.1 of at most 18, A_n = -0.43): it places the vertices where the edge midpoints are. On pyr7 it is half right
+  (A_7 = 0.51). On 11..13 it answers the largest training order, 8 (memorisation).
+* **Wigner-D L = 8** has no aligned n-fold component on any unseen shape (A_n ~ 0); its pyr7 density is 6-fold and its
+  9..13 densities are flat rings (4.1).
+
+### 4.5 Wigner-D controls (`ngon-ood-wd-ctrl`)
 
 *(pending: L = 8 for 40 epochs, compute-matched; L = 16 for 40 epochs, band covering every test n)*
 

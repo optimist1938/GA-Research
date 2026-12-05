@@ -1,0 +1,47 @@
+==== RUN ngon_ood_cos_e12_s0 (watchdog 120 min)
+Median rotation error 40.47587585449219, acc@15 0.0982, acc@30 0.3555 (497s)
+Class-mean median rotation error 40.39364450628107
+Median rotation error 11.446113586425781, acc@15 0.6373, acc@30 0.9082 (147s)
+Class-mean median rotation error 13.459562475031072
+Median rotation error 4.339326858520508, acc@15 0.9082, acc@30 0.9945 (148s)
+Class-mean median rotation error 5.968858740546486
+Median rotation error 2.8065547943115234, acc@15 0.9391, acc@30 1.0000 (148s)
+Class-mean median rotation error 5.05085137757388
+Median rotation error 2.0579323768615723, acc@15 0.9427, acc@30 1.0000 (147s)
+Class-mean median rotation error 4.779111509973353
+NGON_CHECKPOINT /kaggle/working/ngon_ood_cos_e12_s0.final.pth
+NGON_TEMPERATURE vector_field.net.blocks.0.attention.attention 111.4 118.4 113.5 115.3 112.5 115.4 108.4 110.7
+NGON_TEMPERATURE vector_field.net.blocks.1.attention.attention 116.3 114.0 110.1 103.3 110.6 105.0 111.5 107.3
+NGON_TEMPERATURE vector_field.net.blocks.2.attention.attention 115.4 113.5 105.6 115.8 106.1 113.5 107.3 112.5
+NGON_TEMPERATURE vector_field.net.blocks.3.attention.attention 115.2 112.8 103.3 110.6 106.7 110.0 110.8 107.1
+NGON shape=pyr3 n=3 split=in images=100 S=32 ne_med=0.42 ne_img_med=0.42 acc5=0.983 axis_med=0.24 R_n=0.995 peak_k=3 coverage=0.977 eff_modes=0.963 noise=0.16 R_1..16=[0.17 0.17 0.99 0.17 0.17 0.99 0.17 0.17 0.98 0.17 0.17 0.98 0.17 0.17 0.97 0.17] t=50s
+NGON shape=pyr4 n=4 split=in images=100 S=32 ne_med=0.44 ne_img_med=0.43 acc5=0.990 axis_med=0.21 R_n=0.997 peak_k=4 coverage=0.983 eff_modes=0.957 noise=0.16 R_1..16=[0.14 0.15 0.14 1.00 0.14 0.15 0.15 0.99 0.15 0.15 0.15 0.98 0.15 0.16 0.15 0.97] t=56s
+NGON shape=pyr5 n=5 split=in images=100 S=32 ne_med=0.45 ne_img_med=0.45 acc5=0.990 axis_med=0.21 R_n=0.995 peak_k=5 coverage=0.902 eff_modes=0.934 noise=0.16 R_1..16=[0.16 0.15 0.15 0.17 0.99 0.17 0.16 0.16 0.16 0.98 0.17 0.16 0.16 0.16 0.97 0.17] t=62s
+NGON shape=pyr6 n=6 split=in images=100 S=32 ne_med=0.39 ne_img_med=0.39 acc5=0.992 axis_med=0.20 R_n=0.994 peak_k=6 coverage=0.913 eff_modes=0.919 noise=0.16 R_1..16=[0.16 0.16 0.13 0.16 0.16 0.99 0.16 0.16 0.14 0.17 0.16 0.98 0.16 0.16 0.14 0.17] t=68s
+NGON shape=pyr7 n=7 split=interp images=100 S=32 ne_med=5.27 ne_img_med=5.06 acc5=0.481 axis_med=0.30 R_n=0.557 peak_k=7 coverage=0.860 eff_modes=0.911 noise=0.16 R_1..16=[0.15 0.17 0.15 0.17 0.22 0.18 0.56 0.30 0.19 0.17 0.17 0.21 0.17 0.37 0.29 0.17] t=74s
+NGON shape=pyr8 n=8 split=in images=100 S=32 ne_med=0.49 ne_img_med=0.49 acc5=0.959 axis_med=0.26 R_n=0.954 peak_k=8 coverage=0.925 eff_modes=0.891 noise=0.16 R_1..16=[0.15 0.16 0.17 0.15 0.16 0.17 0.15 0.95 0.15 0.16 0.16 0.15 0.16 0.16 0.15 0.93] t=80s
+NGON shape=pyr9 n=9 split=extrap images=100 S=32 ne_med=7.80 ne_img_med=7.90 acc5=0.218 axis_med=0.30 R_n=0.774 peak_k=9 coverage=0.878 eff_modes=0.864 noise=0.16 R_1..16=[0.17 0.15 0.15 0.16 0.20 0.18 0.21 0.26 0.77 0.21 0.16 0.16 0.18 0.23 0.18 0.25] t=86s
+NGON shape=pyr10 n=10 split=extrap images=100 S=32 ne_med=13.01 ne_img_med=13.07 acc5=0.088 axis_med=0.30 R_n=0.565 peak_k=10 coverage=0.770 eff_modes=0.779 noise=0.16 R_1..16=[0.15 0.17 0.16 0.17 0.19 0.29 0.16 0.30 0.24 0.57 0.16 0.19 0.18 0.19 0.24 0.30] t=92s
+NGON shape=pyr11 n=11 split=extrap images=100 S=32 ne_med=9.43 ne_img_med=9.62 acc5=0.249 axis_med=0.29 R_n=0.215 peak_k=8 coverage=0.767 eff_modes=0.813 noise=0.16 R_1..16=[0.15 0.16 0.16 0.17 0.15 0.23 0.18 0.32 0.20 0.26 0.21 0.17 0.16 0.20 0.18 0.18] t=98s
+NGON shape=pyr12 n=12 split=extrap images=100 S=32 ne_med=7.50 ne_img_med=7.59 acc5=0.333 axis_med=0.27 R_n=0.166 peak_k=8 coverage=0.724 eff_modes=0.792 noise=0.16 R_1..16=[0.16 0.15 0.16 0.17 0.17 0.16 0.20 0.41 0.24 0.17 0.18 0.17 0.16 0.17 0.17 0.22] t=104s
+NGON shape=pyr13 n=13 split=extrap images=100 S=32 ne_med=6.95 ne_img_med=6.96 acc5=0.360 axis_med=0.28 R_n=0.164 peak_k=8 coverage=0.652 eff_modes=0.752 noise=0.16 R_1..16=[0.16 0.16 0.16 0.18 0.16 0.19 0.21 0.35 0.26 0.22 0.17 0.17 0.16 0.16 0.19 0.19] t=110s
+NGON_DONE shapes=11 samples=32 kind=flow wall=110s -> /kaggle/working/ngon_ood_cos_e12_s0.ngon.npz
+Final evaluation with 8 samples per image: median rotation error 2.041996717453003, acc@15 0.9345454545454546, acc@30 1.0
+Class-averaged (macro): mean of per-class medians 4.715206606821581, acc@15 0.9345454545454545, acc@30 1.0
+        pyr3     0.33    1.000    1.000
+        pyr4     0.45    1.000    1.000
+        pyr5     0.48    1.000    1.000
+        pyr6     0.34    1.000    1.000
+        pyr7     5.32    0.820    1.000
+        pyr8     0.47    0.980    1.000
+        pyr9     8.25    0.940    1.000
+       pyr10    13.16    0.710    1.000
+       pyr11     9.34    0.830    1.000
+       pyr12     6.61    1.000    1.000
+       pyr13     7.14    1.000    1.000
+==== DONE ngon_ood_cos_e12_s0 rc=0 wall=37.4 min
+ngon_ood_cos_e12_s0 Class-averaged (macro): mean of per-class medians 4.715206606821581, acc@15 0.9345454545454545, acc@30 1.0
+NGON_TEMPERATURE vector_field.net.blocks.0.attention.attention 111.4 118.4 113.5 115.3 112.5 115.4 108.4 110.7
+NGON_TEMPERATURE vector_field.net.blocks.1.attention.attention 116.3 114.0 110.1 103.3 110.6 105.0 111.5 107.3
+NGON_TEMPERATURE vector_field.net.blocks.2.attention.attention 115.4 113.5 105.6 115.8 106.1 113.5 107.3 112.5
+NGON_TEMPERATURE vector_field.net.blocks.3.attention.attention 115.2 112.8 103.3 110.6 106.7 110.0 110.8 107.1

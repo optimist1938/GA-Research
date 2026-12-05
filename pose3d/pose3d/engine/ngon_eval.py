@@ -21,6 +21,12 @@ Per image, from the S samples:
   correct poses R_k = 1 when n divides k and ~0 otherwise; one mode only (collapse) gives R_k ~ 1 for every k; the
   m-fold set of a training shape m gives the peaks at multiples of m (memorisation). With S samples drawn from a
   distribution whose true R_k is 0, E R_k ~ sqrt(pi / (4 S)) (the noise floor, 0.16 for S = 32);
+* R_k is blind to WHERE the k-fold set sits; two phase-aware numbers fix that. A_n = mean over images of
+  Re((1/S) sum_s exp(i n phi_s)): 1 when the samples form the n-fold set at the true turn, 0 when they form it at a
+  random turn or form no n-fold set. psi = arg((1/S) sum_s exp(i n phi_s)) / n, in degrees on (-180/n, 180/n]: the turn
+  offset of the predicted n-fold set; |psi| is uniform on [0, 180/n] (median 90/n) for a random offset;
+* dominant order: per image, the k in 3..K with the largest R_k; dom_n / dom_train = the fraction of images whose
+  dominant order is n / an order seen in training other than n (memorisation);
 * shares: the fraction of samples whose twist is nearest to each of the n correct twists 2 pi j / n; coverage = the
   fraction of the n poses that receive at least half their fair share 1 / (2 n); eff_modes = exp(entropy of shares) / n
   (1: even spread over all n poses, 1/n: one pose). Both carry multinomial noise when S / n is small (with S = 64 and
@@ -84,6 +90,18 @@ def twist_spectrum(phi: np.ndarray, k_max: int = K_MAX) -> np.ndarray:
     return np.abs(e.mean(-1))
 
 
+def aligned_strength(phi: np.ndarray, n: int):
+    """(A_n per image (...), psi in degrees per image (...)) of twists phi (..., S): see the module docstring."""
+    z = np.exp(1j * n * phi).mean(-1)
+    return z.real, np.degrees(np.angle(z)) / n
+
+
+def dominant_order(phi: np.ndarray, k_min: int = 3, k_max: int = K_MAX) -> np.ndarray:
+    """Per image (...), the k in k_min..k_max with the largest R_k."""
+    spec = twist_spectrum(phi, k_max)[..., k_min - 1:]
+    return np.argmax(spec, -1) + k_min
+
+
 def mode_shares(phi: np.ndarray, n: int) -> np.ndarray:
     """(..., n): the fraction of samples (last axis of phi) whose twist is nearest to 2 pi j / n, j = 0..n-1."""
     j = np.rint(phi * n / (2 * np.pi)).astype(np.int64) % n
@@ -110,7 +128,7 @@ def noise_floor(samples: int) -> float:
     return math.sqrt(math.pi / (4 * samples))
 
 
-def summarize_shape(M: np.ndarray, n: int, ring=None, k_max: int = K_MAX) -> dict:
+def summarize_shape(M: np.ndarray, n: int, ring=None, k_max: int = K_MAX, train_ns=()) -> dict:
     """Metrics of one test shape from samples in the object frame M (N images, S samples, 3, 3)."""
     phi, axis = twist_and_axis(M)
     spec = twist_spectrum(phi, k_max)                        # (N, K)
@@ -118,12 +136,18 @@ def summarize_shape(M: np.ndarray, n: int, ring=None, k_max: int = K_MAX) -> dic
     cov, eff = coverage_and_spread(shares)
     ne = nearest_equivalent_error(M, n)                      # (N, S)
     mean_spec = spec.mean(0)
+    A, psi = aligned_strength(phi, n)
+    dom = dominant_order(phi, 3, k_max)
     out = dict(n=n, images=M.shape[0], samples=M.shape[1],
                ne_med=float(np.median(ne)), ne_img_med=float(np.median(np.median(ne, 1))),
                acc5=float((ne < 5).mean()), axis_med=float(np.median(axis)),
                spectrum=mean_spec, peak_k=int(np.argmax(mean_spec) + 1),
                R_n=float(mean_spec[n - 1]) if n <= k_max else float("nan"),
-               coverage=float(cov.mean()), eff_modes=float(eff.mean()), noise=noise_floor(M.shape[1]))
+               coverage=float(cov.mean()), eff_modes=float(eff.mean()), noise=noise_floor(M.shape[1]),
+               A_n=float(A.mean()), psi_med=float(np.median(np.abs(psi))),
+               dom_n=float((dom == n).mean()),
+               dom_train=float(np.isin(dom, [k for k in train_ns if k != n]).mean()) if train_ns else float("nan"),
+               dom_hist={int(k): float((dom == k).mean()) for k in np.unique(dom)})
     if ring is not None:
         rs = ring_spectrum(ring, k_max).mean(0)
         out["ring_spectrum"] = rs
@@ -137,6 +161,7 @@ def format_line(name: str, split: str, m: dict) -> str:
     line = (f"NGON shape={name} n={m['n']} split={split} images={m['images']} S={m['samples']} "
             f"ne_med={m['ne_med']:.2f} ne_img_med={m['ne_img_med']:.2f} acc5={m['acc5']:.3f} axis_med={m['axis_med']:.2f} "
             f"R_n={m['R_n']:.3f} peak_k={m['peak_k']} coverage={m['coverage']:.3f} eff_modes={m['eff_modes']:.3f} "
+            f"A_n={m['A_n']:.3f} psi_med={m['psi_med']:.2f} dom_n={m['dom_n']:.2f} dom_train={m['dom_train']:.2f} "
             f"noise={m['noise']:.2f} R_1..{len(m['spectrum'])}=[{spec}]")
     if "ring_spectrum" in m:
         line += (f" ring_peak_k={m['ring_peak_k']} ring_flatness={m['ring_flatness']:.3f} ring_F_1..="
@@ -205,7 +230,7 @@ def ngon_evaluation(model, cfg, run=None) -> dict:
             Ms.append(torch.einsum("bji,bsjk->bsik", rot, samples.float().to(rot.device)).cpu().numpy())
         M = np.concatenate(Ms)
         ring = np.concatenate(rings) if rings else None
-        m = summarize_shape(M, n, ring)
+        m = summarize_shape(M, n, ring, train_ns=tuple(sorted(train_ns)))
         if kind_ == "prism":
             m["note"] = "prism: twist metrics use C_n only (half-turn equivalents ignored)"
         split = split_of(n, train_ns)

@@ -64,3 +64,15 @@ def test_mode_shares_sum_to_one_and_ring_spectrum():
 def test_split_of():
     tr = {3, 4, 5, 6, 8}
     assert ne.split_of(5, tr) == "in" and ne.split_of(7, tr) == "interp" and ne.split_of(13, tr) == "extrap"
+
+
+def test_aligned_strength_tells_misplaced_sets_apart():
+    n = 9
+    right = ne.summarize_shape(_samples(n), n)
+    rng = _rng()
+    off = axis_turn(2, rng.uniform(0, 360.0 / n, (50, 1))) @ _samples(n, rng=rng)    # the 9-fold set at a random turn
+    wrong = ne.summarize_shape(off, n, train_ns=(3, 4, 5, 6, 8))
+    assert right["A_n"] > 0.9 and right["psi_med"] < 1
+    assert wrong["R_n"] > 0.9 and abs(wrong["A_n"]) < 0.3 and wrong["psi_med"] > 5 and wrong["dom_n"] > 0.9
+    mem = ne.summarize_shape(_samples(8), 11, train_ns=(3, 4, 5, 6, 8))
+    assert mem["dom_train"] > 0.9 and mem["dom_n"] < 0.1
