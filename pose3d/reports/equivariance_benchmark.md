@@ -152,7 +152,7 @@ Each attaches `ga-research-offline-deps`, the account's `ga-research-offline-dep
 | `grig0ryz/eqb-pilot-gatr-cos`, `grig0ryz/eqb-pilot-wignerd`, `avgurpetrovich/eqb-pilot-dit-geobias` | the same three pilots (0) | repushed after queueing over 10 min; both copies ran (the pool cannot cancel), used as repeat runs | done |
 | `syfry5suvzovvakmuj/eqb-b-wignerd` | Wigner-D (1); Wigner-D full-roll reference (0) | seed check; reference | done, 16.3 + 16.0 min |
 | `grig0ryz/eqb-b-wignerd` | the same two runs | repush duplicate | done |
-| `samson12345423/eqb-b-dit-geobias` | DiT-geobias (1); DiT-geobias full-roll reference (0) | seed check; reference | done, 27.2 + __DITREF_MIN__ min |
+| `samson12345423/eqb-b-dit-geobias` | DiT-geobias (1); DiT-geobias full-roll reference (0) | seed check; reference | done, 27.2 + 26.6 min |
 | `samson12345423/eqb-b-gatr-cos` | GATr-cos (1); GATr-cos full-roll reference (0) | seed check; reference | done, 38.2 + __GREF_MIN__ min |
 | `avgurpetrovich/eqb-gatr-cos120` | GATr-cos (0), inverse temperature start 120 / cap 1000 | temperature ablation | done, 38.6 min |
 
@@ -208,7 +208,7 @@ views.
 |---|---|---|---|---|
 | GATr-cos | __GREF__ | 0.58 | 0.58 | __GREF_GAP__ |
 | Wigner-D | 0.55 (same value on both copies) | 0.58 | 0.55 | 0.00 |
-| DiT-geobias | __DITREF__ | 0.51 | 66.4 | __DITREF_GAP__ |
+| DiT-geobias | 0.56 (acc@15 0.994) | 0.51 | 66.4 | +65.8 |
 
 Wigner-D predicts by argmax over a grid with 1.9° spacing, so its errors are quantised and many medians land on the
 same value (0.552°).
@@ -249,7 +249,7 @@ agree to within 0.01° for the equivariant models and 1° for DiT-geobias (OOD 6
 2. **The non-equivariant control fails exactly as expected.** DiT-geobias reaches the best in-distribution error
    (0.51°), but its error rises smoothly with the roll offset: 2.7° at 15°, 13° at 45°, 56° at 90° and 88° at 180°.
    Its OOD median, 66°, is near chance: about 90° for the cone and 57° for the cylinder. The full-roll reference shows
-   the model can learn every roll when it sees them (__DITREF__), so the failure is due to the held-out rolls alone.
+   the model can learn every roll when it sees them (0.56° on every roll, acc@15 0.994), so the failure is due to the held-out rolls alone.
 3. **GATr-cos versus Wigner-D is a tie, not the hoped-for GATr-cos ≥ Wigner-D.** Their order flips between seeds:
    OOD medians are 0.58 (GATr-cos) vs 0.55 (Wigner-D) for seed 0, and 0.51 vs 0.55 for seed 1. The ranking also
    depends on the shape. GATr-cos is better on the cone (OOD 0.49 / 0.44 vs Wigner-D 0.56 / 0.54); Wigner-D is better
