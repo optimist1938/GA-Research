@@ -526,7 +526,10 @@ class FlowConfig:
     # "frame_polar" (reports/gatr_ood_fix.md): R e1, R e2, R e3 all as polar vectors in the 3 channels. Exactly SO(3)-
     # equivariant like "frame", but without the Pin typing that makes R e1 axial: that typing asserts the object is
     # mirror-symmetric under body e1 -> -e1 (false for odd pyramids) and keeps the pose's block-1 attention probe off R e1.
-    pin_pose_encoding: Literal["frame", "quat", "quat_frame_seed", "frame_polar"] = "frame"
+    # "frame_both": channel i carries R e_i as a vector AND its dual (R e_i) e123 as a bivector, for all three axes, so a
+    # rotation about any body axis is a first-order (scalar x axis bivector) path to the read-out. SO(3)-exact, no Pin
+    # flip law (like frame_polar).
+    pin_pose_encoding: Literal["frame", "quat", "quat_frame_seed", "frame_polar", "frame_both"] = "frame"
     gatr_blocks: int = 4
     gatr_mv_channels: int = 8    # hidden multivector channels per token
     gatr_s_channels: int = 32    # hidden scalar channels per token

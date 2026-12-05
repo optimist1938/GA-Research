@@ -377,8 +377,8 @@ class CliffordFlow(nn.Module):
             raise ValueError("--gatr_attention / --gatr_harmonic_attn_lmax act on the frame_pin GATr cloud fields only")
         if gatr_attention != "dot" and gatr_harmonic_attn_lmax:
             raise ValueError("--gatr_attention cosdir/cosmv and --gatr_harmonic_attn_lmax replace the same layer; pick one")
-        if pin_pose_encoding not in ("frame", "quat", "quat_frame_seed", "frame_polar"):
-            raise ValueError(f"pin_pose_encoding must be 'frame', 'quat', 'quat_frame_seed' or 'frame_polar', "
+        if pin_pose_encoding not in ("frame", "quat", "quat_frame_seed", "frame_polar", "frame_both"):
+            raise ValueError(f"pin_pose_encoding must be 'frame', 'quat', 'quat_frame_seed', 'frame_polar' or 'frame_both', "
                              f"got {pin_pose_encoding!r}")
         if pin_pose_encoding != "frame" and pose_tokens != "frame_pin":
             raise ValueError("pin_pose_encoding 'quat' / 'quat_frame_seed' are ablations of pose_tokens='frame_pin'")
@@ -677,6 +677,11 @@ class CliffordFlow(nn.Module):
             # All three axes polar (config.pin_pose_encoding): exact SO(3) equivariance, no mirror law about R e1.
             pose[:, 0, 4:7] = 0.0
             pose[:, 0, 1:4] = a
+        elif self.pin_pose_encoding == "frame_both":
+            # Every axis as a vector plus its dual bivector (config.pin_pose_encoding); dual(a) = (a3, -a2, a1) on e12, e13, e23.
+            pose = frame.new_zeros(frame.shape[0], 3, 8)
+            pose[:, :, 1:4] = frame
+            pose[:, :, 4], pose[:, :, 5], pose[:, :, 6] = frame[:, :, 2], -frame[:, :, 1], frame[:, :, 0]
         elif self.pin_pose_encoding != "frame":
             # Ablation (FlowConfig.pin_pose_encoding): GATr gets the quaternion (rotor) in channel 0, channels 1-2 zero.
             if self.pin_pose_encoding == "quat_frame_seed":
