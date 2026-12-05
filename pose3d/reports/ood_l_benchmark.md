@@ -80,7 +80,9 @@ level-5 SO(3) grid):
 
 | run | kernel | model | train views / shape | epochs | seed | status |
 |---|---|---|---|---|---|---|
-| timing pilot | `ainursarimov/ngon-ood-pilot` | all three | 1,000 | 1 | 0 | running |
+| timing pilot (RTX) | `ainursarimov/ngon-ood-pilot` (account14) | all three | 1,000 | 1 | 0 | queued 16:08 UTC |
+| timing pilot (RTX, repush after 10 min queued) | `samson12345423/ngon-ood-pilot` (account2) | all three | 1,000 | 1 | 0 | queued 16:22 |
+| timing pilot (T4 fallback) | `valeriykryuchin/ngon-ood-pilot-t4` (account10) | all three | 500 | 1 | 0 | queued 16:33 |
 
 ## 4. Results
 
