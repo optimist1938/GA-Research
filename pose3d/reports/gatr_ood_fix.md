@@ -19,6 +19,9 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
   Snapshot `068b211973` uploaded. First dev batch (D0, D0', D1, D2) approved by the user (~55 min wall, ~2 GPU-hours).
 * 20:22 UTC: dev batch launched: `grig0ryz/gatr-ood-dev-cos` (D0), `grig0ryz/gatr-ood-dev-cospolar` (D1),
   `avgurpetrovich/gatr-ood-dev-dit-turn` (D0' then D2). ETA ~20:52 (D0, D1) and ~21:20 (D2).
+* 20:55 UTC: D0 and D1 done (section 5). The baseline stalls at the guessing level even in distribution; the all-polar
+  pose token learns every training order and transfers partly (A_7 0.48, A_8 0.66). Second Fable investigation (why
+  GATr learns high degrees poorly in general, CPU field-only test) running. D0' / D2 pending.
 
 ## 1. Fairness rules followed
 
@@ -109,8 +112,19 @@ dataset's mirror convention.
 
 ## 5. Every configuration tried
 
-| # | kernel | model / config delta | train / dev orders | epochs | result |
-|---|---|---|---|---|---|
+Dev split unless noted: train pyr3..6 (7,500 views each), 12 epochs, seed 0, snapshot `068b211973`. ne_med = median
+nearest-equivalent error of the samples (deg), A_n = phase-aligned n-fold strength, guessing level 90/n.
+
+| # | kernel | config delta | val median per epoch (ep 1/3/6/9/12) | ne_med pyr3/4/5/6 (A_n) | pyr7 ne_med / A_7 | pyr8 ne_med / A_8 |
+|---|---|---|---|---|---|---|
+| D0 | `grig0ryz/gatr-ood-dev-cos` | `cos` (baseline) | 42.4 / 17.5 / 17.6 / 17.4 / 17.4 (**stalled**) | 29.1 / 22.3 / 17.8 / 15.4 (A ~0: guessing level) | 13.2 / -0.02 | 11.5 / -0.01 |
+| D1 | `grig0ryz/gatr-ood-dev-cospolar` | `cos` + `--pin_pose_encoding frame_polar` | 18.4 / 4.6 / 3.0 / 2.8 / 2.4 | 0.83 / 0.66 / 0.66 / 0.64 (0.96-0.97) | 6.62 / 0.48 | 4.76 / 0.66 |
+
+**D0 never learned the turn, even for the training orders**: from epoch 3 the loss sits on a plateau (2.33) with the
+axis found (0.2-0.3 deg) and the turn guessed (errors equal to 90/n). This is the same stall as the GATr-cos runs of the
+high-irreps benchmark (validation 10-11 deg throughout, partial logs of `elizavetak0zlova/hirr-p1-a`), so the problem
+is not only out-of-distribution. The original 5-shape OOD-L GATr-cos run did escape it (in-distribution 0.3-0.5 deg).
+With the all-polar pose token (D1) the model leaves the plateau by epoch 3 and learns every training order.
 
 ## 6. Final comparison
 
