@@ -39,8 +39,10 @@ def create_benchmark_datasets(cfg):
         train_shapes = split_shapes(d.symsol_shapes)
         test_shapes = split_shapes(d.symsol_test_shapes) or train_shapes
         train = NgonSet(path, d.symsol_dir, True, train_shapes, num_views=d.symsol_train_views,
-                        train_equivalents=d.symsol_nearest_coupling, max_tilt=d.symsol_max_tilt)
-        val = NgonSet(path, d.symsol_dir, False, test_shapes, num_views=d.symsol_test_views, max_tilt=d.symsol_max_tilt)
+                        train_equivalents=d.symsol_nearest_coupling, max_tilt=d.symsol_max_tilt,
+                        label_turn=d.ngon_label_turn)
+        val = NgonSet(path, d.symsol_dir, False, test_shapes, num_views=d.symsol_test_views, max_tilt=d.symsol_max_tilt,
+                      label_turn=d.ngon_label_turn)
         print(f"[timing] ngon {d.symsol_dir}: {len(train)} train ({','.join(train_shapes)}) / {len(val)} test "
               f"({','.join(test_shapes)}) images in {time.time() - t0:.1f}s")
         return train, val

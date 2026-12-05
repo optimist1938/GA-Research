@@ -352,6 +352,10 @@ class DataConfig:
     symsol_shapes: str = ""
     symsol_test_shapes: str = ""
     symsol_max_tilt: Optional[float] = None
+    # n-gon sets only, a DIAGNOSTIC (reports/gatr_ood_fix.md, run D2), not a method: every label (train and test) is
+    # replaced by R Rz(ngon_label_turn degrees), i.e. the body frame is turned about the object axis. The C_n group commutes
+    # with it, so the equivalent sets and every metric stay consistent; only the body-frame convention changes.
+    ngon_label_turn: float = 0.0
     # N-gon final evaluation (engine/ngon_eval.py), run before the usual final evaluation when symsol_shapes is set:
     # ngon_eval_samples rotations drawn per test image (0: skip it) for the twist spectrum and the mode shares, on the
     # first ngon_eval_views test images of every test shape, ngon_eval_batch images per forward pass.
@@ -519,7 +523,10 @@ class FlowConfig:
     # Ablation of the frame_pin pose token. "frame" (default): (R e1) e123, R e2, R e3 in 3 multivector channels, the
     # equivariant layout. "quat": the pose quaternion in ONE channel (breaks rotation equivariance on purpose; SYMSOL I:
     # polyhedra never learned). "quat_frame_seed" (native STF only): quaternion for GATr, frame axes for the STF seed.
-    pin_pose_encoding: Literal["frame", "quat", "quat_frame_seed"] = "frame"
+    # "frame_polar" (reports/gatr_ood_fix.md): R e1, R e2, R e3 all as polar vectors in the 3 channels. Exactly SO(3)-
+    # equivariant like "frame", but without the Pin typing that makes R e1 axial: that typing asserts the object is
+    # mirror-symmetric under body e1 -> -e1 (false for odd pyramids) and keeps the pose's block-1 attention probe off R e1.
+    pin_pose_encoding: Literal["frame", "quat", "quat_frame_seed", "frame_polar"] = "frame"
     gatr_blocks: int = 4
     gatr_mv_channels: int = 8    # hidden multivector channels per token
     gatr_s_channels: int = 32    # hidden scalar channels per token

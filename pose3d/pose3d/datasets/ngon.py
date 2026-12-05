@@ -138,7 +138,7 @@ class NgonSet(Dataset):
     """
 
     def __init__(self, root: str, directory: str, train: bool, shapes, num_views=None, train_equivalents=False,
-                 max_tilt=None):
+                 max_tilt=None, label_turn=0.0):
         self.train, self.train_equivalents, self.shapes = train, train_equivalents, tuple(shapes)
         path = os.path.join(root, directory, "train" if train else "test")
         images, rots, tilt, cls, self.groups = [], [], [], [], []
@@ -155,6 +155,10 @@ class NgonSet(Dataset):
             cls.append(np.full(len(keep), c))
         self.images = torch.from_numpy(np.concatenate(images))            # (N, H, W) uint8
         self.rot = torch.from_numpy(np.concatenate(rots))                 # (N, 3, 3) rendered pose
+        if label_turn:   # diagnostic body-frame turn about e3 (config.ngon_label_turn); commutes with C_n
+            a = math.radians(label_turn)
+            turn = torch.tensor([[math.cos(a), -math.sin(a), 0.0], [math.sin(a), math.cos(a), 0.0], [0.0, 0.0, 1.0]])
+            self.rot = self.rot @ turn
         self.tilt = torch.from_numpy(np.concatenate(tilt))
         self.cls = torch.from_numpy(np.concatenate(cls)).long()
         self.max_equivalents = max(len(g) for g in self.groups)
