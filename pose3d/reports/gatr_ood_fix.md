@@ -10,14 +10,15 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
 
 ## Status
 
-* 2026-12-05 20:30 UTC: branch `gatr-ood-fix` created from `origin/ood-l-benchmark` (`origin/cloud-infra` already
+* 2026-12-05: branch `gatr-ood-fix` created from `origin/ood-l-benchmark` (`origin/cloud-infra` already
   included). Pool checked (accounts 9 and 5; account 9 has one run of another session). The n-gon renders re-hosted as
   private datasets `avgurpetrovich/ngon-bottom` and `grig0ryz/ngon-bottom`. CPU equivariance probe written
   (`scripts/gatr_field_probe.py`).
-* 20:55 UTC: Fable hypothesis ranking done (section 4); development protocol fixed (section 2). Implemented
+* Fable hypothesis ranking done (section 4); development protocol fixed (section 2). Implemented
   `--pin_pose_encoding frame_polar` (candidate fix D1) and `--ngon_label_turn` (diagnostic D2), both probed (section 3).
-  Snapshot `068b211973` uploaded. First dev batch (D0, D0', D1, D2) prepared, **waiting for human approval** (~55 min
-  wall, ~2 GPU-hours).
+  Snapshot `068b211973` uploaded. First dev batch (D0, D0', D1, D2) approved by the user (~55 min wall, ~2 GPU-hours).
+* 20:22 UTC: dev batch launched: `grig0ryz/gatr-ood-dev-cos` (D0), `grig0ryz/gatr-ood-dev-cospolar` (D1),
+  `avgurpetrovich/gatr-ood-dev-dit-turn` (D0' then D2). ETA ~20:52 (D0, D1) and ~21:20 (D2).
 
 ## 1. Fairness rules followed
 
@@ -93,7 +94,7 @@ Consequences, checked numerically on a random-initialised field (`scripts/gatr_p
 4. **Other:** DiT has a global pooled-context path (`pooled_embed(cond.mean)` into AdaLN) that GATr lacks. No bug was
    found in the distance terms, read-out, loss or sampler.
 
-### 4.3 First dev batch (pending approval)
+### 4.3 First dev batch (launched 20:22 UTC)
 
 | id | config (dev split) | role | prediction if 4.1 holds |
 |---|---|---|---|
