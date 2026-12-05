@@ -101,8 +101,150 @@ measured in the object frame, Delta = R^T X for a prediction X, so the symmetry 
 | near5, modes hit | near5: fraction of samples within 5 deg of some equivalent pose. Modes hit: mean number of distinct equivalent poses that received at least one near sample, out of abs(G). |
 | pooled | the median over all images of the shapes with n >= 7 (the band-limited set) and of those with n < 7 (the anchors), plus the mean of the per-shape medians. |
 
+
 ## Runs
+
+One seed (0) per configuration. "Split" is the regime's own test split, the first 300 test views per shape, read by
+`scripts/hirr_eval.py`. "Metric" is the median nearest-equivalent rotation error pooled over the shapes with n >= 7.
+Every run's full output is in `reports/high_irreps/<run>.hirr.json`: per shape, per tilt bin, twist spectrum, modes.
+"Train wall" is training plus validation in training. The benchmark eval adds 1..4 min.
+
+| run | kernel | code | regime / split | seed | train wall | metric: median n >= 7 (deg) |
+|---|---|---|---|---|---|---|
+| `hirr_bottom_gatr_cos_s0` | `elizavetak0zlova/hirr-p1-a` | 9867815 | bottom / test | 0 | 57 min | 9.06 |
+| `hirr_tilt60_gatr_cos_s0` | `elizavetak0zlova/hirr-p1-a` | 9867815 | tilt60 / test | 0 | 63 min | 9.45 |
+| `hirr_bottom_dit_s120_s0` | `avgurpetrovich/hirr-p1-c` | 9867815 | bottom / test | 0 | 59 min | **0.30** |
+| `hirr_bottom_dit_s30_s0` | `avgurpetrovich/hirr-p1-c` | 9867815 | bottom / test | 0 | 59 min | 0.34 |
+| `hirr_tilt60_dit_s120_s0` | `syfry5suvzovvakmuj/hirr-p2-dit` | 13ff30b | tilt60 / test | 0 | 72 min | 9.88 |
+| `hirr_bottom_wd6_s0` | `elizavetak0zlova/hirr-p1-b` | 9867815 | bottom / test | 0 | 17 min | 9.45 |
+| `hirr_bottom_wd14_s0` | `elizavetak0zlova/hirr-p1-b` | 9867815 | bottom / test | 0 | 26 min | 5.19 |
+| `hirr_tilt60_wd6_s0` | `syfry5suvzovvakmuj/hirr-p2-wd` | 13ff30b | tilt60 / test | 0 | 20 min | 9.59 |
+| `hirr_tilt60_wd14_s0` | `syfry5suvzovvakmuj/hirr-p2-wd` | 13ff30b | tilt60 / test | 0 | 32 min | 9.65 |
+
+Commits 9867815 and 13ff30b differ only in the report.
+
+**Incidents.**
+
+* **Watchdog kills in kernel B.** `elizavetak0zlova/hirr-p1-b` also started `hirr_bottom_dit_s120_s0` and
+  `hirr_bottom_dit_s30_s0`. A 55-min watchdog killed both before the end of epoch 10: 1.8 GPU-h without a final
+  checkpoint. Their in-training validation, 0.45 and 0.64 deg after 8 epochs, agrees with the reruns in
+  `avgurpetrovich/hirr-p1-c`, which had 75-min budgets. Kernel B therefore ends in ERROR, because the kernel asserts that
+  no job failed.
+* **Ghost kernels.** An earlier attempt to move queued kernels to other accounts deleted the queued copies. Deleting a
+  queued kernel on Kaggle does not cancel it: the copies still ran on accounts 5, 9 and 11 (about 2 GPU-h).
+* **GPU total** for the nine runs plus the two killed jobs is about 9.3 GPU-h on the RTX Pro 6000, before the pilots and
+  ghosts.
 
 ## Results
 
+### Bottom view (only the turn about the axis varies)
+
+Median error in degrees; 90/n is the guessing level.
+
+| shape | 90/n | gatr_cos | dit_s120 | dit_s30 | wd6 | wd14 |
+|---|---|---|---|---|---|---|
+| pyr4 | 22.5 | 21.85 | 0.33 | 0.35 | 0.56 | 0.50 |
+| pyr5 | 18.0 | 18.78 | 0.23 | 0.20 | 0.84 | 0.58 |
+| pyr6 | 15.0 | 14.58 | 0.28 | 0.30 | 1.46 | 0.60 |
+| pyr7 | 12.9 | 12.74 | 0.22 | 0.23 | 12.85 | 1.75 |
+| pyr8 | 11.2 | 12.01 | 0.31 | 0.31 | 12.40 | 2.94 |
+| pyr9 | 10.0 | 9.17 | 0.23 | 0.27 | 10.83 | 5.51 |
+| pyr10 | 9.0 | 10.05 | 0.31 | 0.38 | 9.46 | 8.66 |
+| pyr11 | 8.2 | 7.70 | 0.29 | 0.37 | 8.57 | 8.08 |
+| pyr12 | 7.5 | 7.39 | 0.44 | 0.69 | 7.92 | 7.44 |
+| pyr13 | 6.9 | 7.05 | 0.47 | 0.65 | 6.15 | 7.11 |
+| **pooled n >= 7** | | **9.06** | **0.30** | **0.34** | **9.45** | **5.19** |
+| **pooled n < 7** | | **18.08** | **0.27** | **0.27** | **0.86** | **0.56** |
+| acc@5, n >= 7 | | 0.28 | 0.93 | 0.90 | 0.27 | 0.49 |
+
+Mechanism, per shape: axis error (median, deg) / twist-spectrum peak c_n / modes hit.
+
+| shape | gatr_cos | dit_s120 | dit_s30 | wd6 | wd14 |
+|---|---|---|---|---|---|
+| pyr4 | 0.10 / 0.15 / 2.4 | 0.14 / 0.99 / 4.0 | 0.15 / 0.99 / 4.0 | 0.40 / 0.41 / 0.1 | 0.35 / 0.35 / 0.6 |
+| pyr7 | 0.08 / 0.16 / 4.1 | 0.13 / 0.98 / 6.9 | 0.13 / 0.98 / 6.9 | 0.35 / 0.15 / 0.2 | 0.56 / 0.19 / 0.6 |
+| pyr10 | 0.08 / 0.15 / 5.8 | 0.13 / 0.93 / 9.6 | 0.13 / 0.87 / 9.5 | 0.25 / 0.15 / 0.3 | 0.25 / 0.15 / 0.7 |
+| pyr13 | 0.08 / 0.15 / 7.6 | 0.13 / 0.81 / 11.6 | 0.14 / 0.75 / 11.4 | 0.56 / 0.15 / 0.3 | 0.11 / 0.16 / 1.0 |
+
+(All shapes are in the JSON files.)
+
+**Reading the bottom view.**
+
+1. **Wigner-D L = 6 shows the step the design predicts.** Below 1.5 deg on pyr4..6, then exactly the guessing level from
+   pyr7 on, with the axis found. So the anchors work, and a bad L = 6 number is a band-limit failure.
+2. **Wigner-D L = 14 can represent n <= 14 but has not learned it in 10 epochs.** It has solved pyr7 (1.75 deg) and
+   pyr8 (2.94 deg), is half-way on pyr9, and is at the guessing level from pyr10 on. Its validation median was still
+   falling at the last epoch (5.8, 4.2, 3.6, 3.5 deg at epochs 4..10). So it learns the low degrees first and runs out of
+   steps. Note that it trained for 26 min against DiT's 59, because epochs are matched, not wall time.
+3. **DiT-geobias solves all ten shapes with the full multimodal density.** Its twist spectrum peaks at c_n = 0.81..0.99,
+   and the 32 samples land on 11.6 of 13 equivalent poses for pyr13. **s = 30 does almost as well as s = 120** (0.34 vs
+   0.30 deg; c_13 = 0.75 vs 0.81). The design view's estimate that s = 30 caps the degree near 8 is wrong in practice. The
+   bias s cos(angle(R d_h, x_j)) is only an additive prior on attention logits: the content logits and the stacked
+   blocks can still resolve finer angles, so s acts as a soft preference, not a hard band limit. The mild decline of
+   c_n with n at s = 30 is the only trace of it.
+4. **GATr-cos found the axis and nothing else.** Its median sits at the guessing level for every n, including pyr4,
+   which needs degree 4 only. Its twist spectrum is flat at 0.15..0.16, the noise floor of 32 samples
+   (1/sqrt(32) ~ 0.18). Its in-training validation stayed at 11.0 deg, the pooled guessing level, for all 10 epochs.
+   This is the long plateau GATr also showed in SYMSOL-Chile. The bottom-view 10-gon run
+   (`elizavetak0zlova/bottom10-s120-cap1000-e180-seed0-t4x2`, constant LR, 4500 views) stayed near 9 deg for most of its
+   180 epochs. It reached 0.4..1 deg only in a resumed run to 240 epochs. The 13-gon run
+   (`elizavetak0zlova/bottom13-grid28-s200-e240-seed2-t4x2`) stayed at about 7 deg for 145 epochs. The 10-epoch cosine
+   schedule used here (about 1M images, the same for every model) is far shorter than that.
+
+### Tilt60 (symmetry axis within 60 deg of the camera axis)
+
+| shape | 90/n | gatr_cos | dit_s120 | wd6 | wd14 |
+|---|---|---|---|---|---|
+| pyr4 | 22.5 | 19.50 | 23.48 | 2.32 | 3.07 |
+| pyr5 | 18.0 | 19.38 | 18.73 | 8.06 | 11.77 |
+| pyr6 | 15.0 | 15.73 | 16.53 | 13.67 | 15.82 |
+| pyr7 | 12.9 | 13.09 | 12.99 | 13.92 | 13.72 |
+| pyr10 | 9.0 | 9.58 | 9.38 | 8.42 | 10.15 |
+| pyr13 | 6.9 | 6.62 | 7.09 | 6.68 | 7.38 |
+| prism7 | 12.9 | 11.68 | 14.11 | 12.14 | 12.64 |
+| prism10 | 9.0 | 9.23 | 10.35 | 9.84 | 9.51 |
+| **pooled n >= 7** | | **9.45** | **9.88** | **9.59** | **9.65** |
+| **pooled n < 7** | | **18.47** | **18.79** | **5.29** | **7.31** |
+
+(pyr8, 9, 11 and 12 are at their guessing levels for every model; see the JSON files.)
+
+Every model finds the axis: median axis error 0.3..0.6 deg for the flows and about 1 deg for Wigner-D, 1..3 deg on the
+prisms. **No model learns the turn beyond pyr4..5 in 10 epochs**, and every twist spectrum is at the noise floor except
+Wigner-D's on pyr4. With the axis tilted, the turn has to be read from a foreshortened n-gon. At this training length
+that is not learned by any model, so tilt60 does not rank the models; it needs a longer schedule before it can.
+The DiT that solves the bottom view in 4 epochs is at 10.7 deg in validation after 10 epochs here, flat since epoch 6.
+
+**Twist spectrum of Wigner-D.** Its samples are grid rotations drawn by score, so they rarely land within 5 deg of a
+true pose (near5 ~ 0.01..0.03). Its c_k therefore understates what its point estimate (the refined argmax) achieves.
+For Wigner-D, read the median error, not the spectrum.
+
 ## Order that comes out
+
+**Bottom view, n >= 7 (the band-limited set):**
+
+DiT-geobias s = 120 (0.30 deg) ~ DiT-geobias s = 30 (0.34) >> Wigner-D L = 14 (5.19, still improving) >
+Wigner-D L = 6 (9.45, band-limited) ~ GATr-cos (9.06, at the guessing level for all n).
+
+**Tilt60:** no order. Every model is at the guessing level for n >= 6.
+
+Against the expectations in the design view:
+
+* *"All equal on n <= 6"*: true for DiT and both Wigner-D heads; false for GATr-cos, which did not learn any turn.
+* *"Wigner-D L = 6 fails exactly from n = 7"*: confirmed, cleanly.
+* *"GATr-cos ~ Wigner-D L = 14 > DiT-geobias (s = 120) > Wigner-D L = 6"*: wrong. DiT-geobias is first, by more than an
+  order of magnitude over L = 14 at matched epochs, and it does not need s to be chosen.
+* *The hoped-for order Scaled GATr >= DiT-geobias > Wigner-D*: the second inequality holds, against L = 6 by
+  construction and against L = 14 at matched epochs. The first fails: with the recipe that worked in SYMSOL-Chile and
+  10 epochs, Scaled GATr does not leave the guessing level. The anchors make clear that this is optimisation, not
+  expressiveness: GATr misses pyr4 as badly as pyr13.
+
+**What would change the conclusion.**
+
+* A longer GATr run is the obvious next experiment: constant LR, about 30 epochs, roughly 2.6 GPU-h on the RTX. If it
+  escapes the plateau and reaches DiT's level, the claim becomes "both geometric heads need no L; GATr is slower to
+  train".
+* A longer Wigner-D L = 14 run (cheap: about 2.6 min per epoch) would show whether it also reaches the DiT level on
+  n = 10..13 or stalls.
+* Tilt60 needs a longer schedule for every model before it can say anything.
+
+Each of these is a single seed, and none of them was run here: they go beyond the approved GPU budget.
