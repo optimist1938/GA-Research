@@ -73,6 +73,7 @@ def _clifford_flow(cfg: Config, algebra) -> nn.Module:
                           s_channels=fl.gatr_s_channels, num_heads=fl.gatr_heads),
         stf_track=fl.stf_track, stf_lmax=fl.stf_lmax, stf_channels=fl.stf_channels,
         stf_inject=fl.stf_inject,
+        polar=dict(width=fl.polar_width, coverage=fl.polar_coverage) if fl.polar_front else None,
     )
 
 
@@ -135,6 +136,8 @@ def _wignerd(cfg: Config, algebra) -> nn.Module:
         loss_weights=cfg.i2s.wigner_loss_weights,
         loss_reduction=cfg.i2s.wigner_loss_reduction,
         freeze_unused=cfg.i2s.i2s_freeze_unused,
+        polar=(dict(width=cfg.flow.polar_width, coverage=cfg.flow.polar_coverage) if cfg.flow.polar_front
+               else None),
         **_speed(cfg),
     )
 
