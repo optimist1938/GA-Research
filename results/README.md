@@ -60,25 +60,29 @@ tables, **Runs / kernels**, **Caveats**, **Missing**.
   remove the item from "Missing".
 - Copy numbers from the report or log; do not retype them from memory.
 
-## Sync with GitHub (automatic)
+## Sync with GitHub
 
-The vault lives in the public repo `optimist1938/GA-Research`, branch `main`, folder `results/`. Two mechanisms are set
-up, and **both commit only `results/`**, never the other uncommitted files of the repository:
+The vault lives in the public repo `optimist1938/GA-Research`, branch `main`, folder `results/`. Both ways of syncing
+below commit **only `results/`**, never the other uncommitted files of the repository.
 
-1. **launchd job** (works whether Obsidian is open or not): `~/Library/LaunchAgents/com.ga-research.results-sync.plist`
-   runs [`.sync/sync-results.sh`](.sync/sync-results.sh) every 10 minutes and at login. The script does
-   `git add -A -- results`, `git commit -- results` (pathspec, so nothing else in the index is committed),
-   `git pull --rebase --autostash origin main`, and `git push origin main` only if every unpushed commit touches
-   `results/` alone. Log: `~/Library/Logs/ga-results-sync.log`. Run it by hand any time:
-   `results/.sync/sync-results.sh`. Stop it: `launchctl bootout gui/$(id -u)/com.ga-research.results-sync`.
-2. **Obsidian Git plugin** (by Vinzent, formerly denolehov), preconfigured in `.obsidian/plugins/obsidian-git/data.json`:
-   pull on startup; commit-and-sync every 10 minutes; message `results: vault update {{date}}`; pull (rebase, autostash)
-   before push; **"Limit operations to vault" = on** (`limitToVault`), which makes it stage `git add -A -- results`
-   instead of the whole repo. Do not turn that option off: without it the plugin runs `git add -A` on the whole
-   repository. The plugin commits whatever is in the index, so do not leave files from outside `results/` staged
-   (`git add`) in this repository while Obsidian is open.
+1. **Automatic: the Obsidian Git plugin** (by Vinzent, formerly denolehov), preconfigured in
+   `.obsidian/plugins/obsidian-git/data.json`. It runs while this vault is open in Obsidian:
+   - pull when Obsidian starts;
+   - commit-and-sync every 10 minutes, message `results: vault update {{date}}`;
+   - pull (rebase, unrelated uncommitted work autostashed) before push;
+   - **"Limit operations to vault" = on** (`limitToVault`): the plugin then stages with `git add -A -- results`
+     instead of the whole repo. **Do not turn this option off**: without it the plugin runs `git add -A` on the
+     whole repository.
+   - The plugin commits whatever is in the git index, so do not leave files from outside `results/` staged
+     (`git add`) in this repository while Obsidian is open.
+2. **By hand or from an agent: [`.sync/sync-results.sh`](.sync/sync-results.sh).** Run `results/.sync/sync-results.sh`.
+   It does `git add -A -- results`, then `git commit -- results` (a pathspec commit, so nothing else in the index is
+   committed), then `git pull --rebase --autostash origin main`. It runs `git push origin main` only if every unpushed
+   commit touches `results/` alone. Log: `~/Library/Logs/ga-results-sync.log`.
 
-If both run at the same moment, one of them finds git busy and simply tries again 10 minutes later.
+A launchd job that ran the script every 10 minutes was tried and removed. macOS privacy protection (TCC) refuses
+background jobs access to `~/Documents` ("Operation not permitted"). It would work only if `/bin/bash` got Full Disk
+Access in System Settings, which is a security trade-off for you to decide.
 
 ### Reinstalling the Git plugin
 

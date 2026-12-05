@@ -1,6 +1,6 @@
 #!/bin/bash
-# Commit and push ONLY the results/ vault of GA-Research. Run by launchd every 10 minutes
-# (~/Library/LaunchAgents/com.ga-research.results-sync.plist); safe to run by hand.
+# Commit and push ONLY the results/ vault of GA-Research. Run by hand or by an agent
+# (a launchd schedule is blocked by macOS privacy protection for ~/Documents; see results/README.md).
 # It never stages or commits anything outside results/, and it pushes only when every
 # unpushed commit touches results/ alone.
 set -u
