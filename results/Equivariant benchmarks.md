@@ -24,18 +24,18 @@ MRE = mean over classes of the per-class median rotation error (°), lower is be
 
 ## 3. hsym: untextured CAD renders
 
-One training per model on all renders (each object: 1 in its annotated pose + 4 in random poses, mixed). One evaluation on the validation set, reported on its two halves: **random poses** (5,236 images, the hard test) and **annotated poses** (1,309 images).
-10 cl = without bottle and diningtable · 12 cl = all classes · sym = all classes, identical-looking poses count as correct.
+Every object is rendered 5 times: once in its original Pascal pose and 4 times in random poses we added. One training per model on all renders mixed. The validation set is split into the same two parts: **random poses** (5,236 images, the hard test) and **original pose** (1,309 images).
+10 cl = without bottle and diningtable · 12 cl = all classes · sym = all classes, scored to the nearest identical-looking pose (bottle turned about its axis = no error; scoring only, no relabelling).
 
-| model | train data | random, 10 cl | random, 12 cl | random, sym | annotated, 10 cl | annotated, 12 cl | annotated, sym |
-|---|---|---|---|---|---|---|---|
-| GATr-cos | 10 % | **7.64** | **19.42** | **7.13** | **3.37** | **3.45** | **3.25** |
-| DiT + bias | 10 % | 15.92 | 26.34 | 15.35 | 4.54 | 5.06 | 4.52 |
-| DiT | 10 % | 18.51 | 28.86 | 18.41 | 4.98 | 5.38 | 5.12 |
-| GATr-cos | 100 % | **1.17** | **9.99** | **1.11** | **0.70** | **0.70** | **0.65** |
-| Wigner-D | 100 % | 2.64 | 13.05 | 2.82 | 1.42 | 1.44 | 1.38 |
-| DiT | 100 % | 2.05 | 16.26 | 1.97 | 0.92 | 0.96 | 0.87 |
-| Image2Sphere | 100 % | 3.44 | 18.64 | 3.29 | 2.41 | 2.51 | 2.42 |
+| model        | train data | random, 10 cl | random, 12 cl | random, sym | original pose, 10 cl | original pose, 12 cl | original pose, sym |
+| ------------ | ---------- | ------------- | ------------- | ----------- | ---------------- | ---------------- | -------------- |
+| GATr-cos     | 10 %       | **7.64**      | **19.42**     | **7.13**    | **3.37**         | **3.45**         | **3.25**       |
+| DiT + bias   | 10 %       | 15.92         | 26.34         | 15.35       | 4.54             | 5.06             | 4.52           |
+| DiT          | 10 %       | 18.51         | 28.86         | 18.41       | 4.98             | 5.38             | 5.12           |
+| GATr-cos     | 100 %      | **1.17**      | **9.99**      | **1.11**    | **0.70**         | **0.70**         | **0.65**       |
+| Wigner-D     | 100 %      | 2.64          | 13.05         | 2.82        | 1.42             | 1.44             | 1.38           |
+| DiT          | 100 %      | 2.05          | 16.26         | 1.97        | 0.92             | 0.96             | 0.87           |
+| Image2Sphere | 100 %      | 3.44          | 18.64         | 3.29        | 2.41             | 2.51             | 2.42           |
 
 ## 4. Bottles on real Pascal (full train, upright): plain vs symmetry-aware
 
