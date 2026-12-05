@@ -1,7 +1,7 @@
 """Write a private, offline RTX Pro 6000 Kaggle kernel for the high-irreps n-gon benchmark (reports/high_irreps_benchmark.md).
 
     python scripts/make_hirr_kernel.py --slug hirr-pilot --owner <kaggle user> --out DIR \
-        --job NAME=<recipe>:<regime>:<seed>[:<extra flags, space-separated>] [--job ...]
+        --job NAME=<recipe>:<regime>:<seed>[:<extra flags, space-separated; --hirr_X=V goes to hirr_eval as --X=V>]
     python <k.py> <account> kernels push -p DIR
 
 One kernel session runs its jobs one after another (so the ~3 min of set-up is paid once). Each job is a full
@@ -81,7 +81,7 @@ def _stream(cmd, log, minutes):
             print(line, end='', flush=True); fh.write(line); fh.flush()
         return proc.wait()
 
-for name, args, minutes in JOBS:
+for name, args, minutes, ev_opts in JOBS:
     left = LIMIT_MIN - (time.time() - T_START) / 60
     if left < 10:
         print(f'JOB_SKIPPED {name}: {left:.0f} min left in the session', flush=True); failed.append(name); continue
@@ -94,7 +94,7 @@ for name, args, minutes in JOBS:
     if rc == 0 and os.path.exists(f'{name}.pth'):
         shutil.move(f'{name}.pth', f'/kaggle/working/{name}.pth')
         ev = [sys.executable, '-u', 'scripts/hirr_eval.py', '--checkpoint', f'/kaggle/working/{name}.pth',
-              '--out', f'/kaggle/working/{name}.hirr.json', '--', f'--path_to_datasets={DATA}', '--platform=kaggle',
+              '--out', f'/kaggle/working/{name}.hirr.json', *ev_opts, '--', f'--path_to_datasets={DATA}', '--platform=kaggle',
               f'--run_name={name}', '--num_workers', str(nw), *args]
         rc = _stream(ev, f'/kaggle/working/{name}.log', max(5, LIMIT_MIN - (time.time() - T_START) / 60 - 3))
     print(f'JOB_END {name} rc {rc} wall {time.time() - t0:.0f}s', flush=True)
@@ -115,7 +115,8 @@ def parse_job(text: str):
     recipe, regime, seed = parts[0], parts[1], int(parts[2])
     extra = parts[3].split() if len(parts) > 3 else []
     args, minutes = flags(recipe, regime, seed)
-    return name, [*args, *extra], minutes
+    ev = [e.replace("--hirr_", "--", 1) for e in extra if e.startswith("--hirr_")]   # options of scripts/hirr_eval.py
+    return name, [*args, *(e for e in extra if not e.startswith("--hirr_"))], minutes, ev
 
 
 def main(argv=None) -> Path:
@@ -129,7 +130,7 @@ def main(argv=None) -> Path:
 
     jobs = [parse_job(j) for j in a.job]
     over = dict(m.split("=") for m in a.minutes)
-    jobs = [(n, args, int(over.get(n, m))) for n, args, m in jobs]
+    jobs = [(n, args, int(over.get(n, m)), ev) for n, args, m, ev in jobs]
     code, commit = code_archive()
     wheels = json.loads((Path(__file__).parent / "kernel_assets" / "gatr_wheels.json").read_text())
     cells = [HEADER.format(title=a.slug, commit=commit, jobs=jobs), CODE.format(code=code), DEPS.format(wheels=wheels),
@@ -144,7 +145,7 @@ def main(argv=None) -> Path:
     (a.out / "kernel-metadata.json").write_text(json.dumps(meta, indent=2))
     (a.out / meta["code_file"]).write_text(json.dumps(notebook(cells)))
     print(f"wrote {a.out}/{meta['code_file']} ({(a.out / meta['code_file']).stat().st_size / 1e3:.0f} kB), "
-          f"id {meta['id']}, code @ {commit}, jobs {[(n, m) for n, _, m in jobs]}")
+          f"id {meta['id']}, code @ {commit}, jobs {[(n, m, ev) for n, _, m, ev in jobs]}")
     return a.out
 
 
