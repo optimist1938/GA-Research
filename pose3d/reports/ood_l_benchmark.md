@@ -90,7 +90,44 @@ One seed per model (the user's choice for now).
 
 ## 4. Results
 
-*(to be filled from the logs)*
+One seed (0) per model. "medoid" = the final evaluation's median nearest-equivalent error of the medoid prediction,
+100 test views per shape (degrees). Ring guess = 90/n, the median error of a model that knows the axis and guesses
+the turn (what a band limit below n forces).
+
+### 4.1 Wigner-D L = 8 (DORE-style), 12 epochs (`arynabiaroza/ngon-ood-dit-s0`, first run; 9.1 min wall, 37 s/epoch)
+
+| | pyr3 | pyr4 | pyr5 | pyr6 | **pyr7** | pyr8 | **pyr9** | **pyr10** | **pyr11** | **pyr12** | **pyr13** |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| split | in | in | in | in | interp | in | extrap | extrap | extrap | extrap | extrap |
+| medoid (deg) | 0.84 | 1.18 | 1.33 | 1.33 | **22.28** | 4.31 | 7.79 | 8.04 | 5.26 | 9.30 | 6.09 |
+| ring guess 90/n | 30.0 | 22.5 | 18.0 | 15.0 | 12.9 | 11.3 | 10.0 | 9.0 | 8.2 | 7.5 | 6.9 |
+| density ring peak k | 3 | 4 | 5 | 6 | **6** | (2) | (6) | (2) | (4) | (2) | (4) |
+| ring flatness | 0.00 | 0.00 | 0.00 | 0.00 | 0.48 | 0.85 | 0.85 | 0.88 | 0.85 | 0.86 | 0.87 |
+
+(ring peak k in parentheses: no real peak, every |F_k| / F_0 <= 0.02, i.e. a flat ring.)
+
+* **Seen orders 3..6:** the density along the twist ring has its peak exactly at k = n (|F_n| / F_0 = 0.77, 0.70, 0.57, 0.50).
+* **Unseen pyr7 (inside the band):** the density is 6-fold (peak k = 6, |F_6| / F_0 = 0.15, |F_7| = 0.00): the model
+  answers the nearest training shape's symmetry. Its error, 22.3 deg, is worse than guessing (12.9).
+* **Unseen pyr9..13 (above the band):** a flat ring (flatness ~0.85, every |F_k| / F_0 <= 0.02), the band-limit failure
+  of section 1; the medoid errors (5.3..9.3) are those of guessing the turn (6.9..10.0, with 100-image noise).
+* **Seen pyr8:** also flat: in 12 epochs (7 min of training) the head never resolved its own top degree l = 8; the
+  argmax still lands within 4.3 deg. Compute-matched controls (40 epochs; L = 16) are in 4.4.
+* Its sample-based metrics (ne_med 22..58 deg, axis_med 20..46 deg) describe how broad a band-limited density is
+  (samples drawn from max(score, 0)); they are not comparable with a flow's samples and are not used for the ranking.
+
+### 4.2 DiT-geobias (s = 120), 12 epochs (`arynabiaroza/ngon-ood-dit-s0`, second run; ~150 s/epoch)
+
+After epoch 1 (validation medoid, 100 views per shape): pyr3..6 1.11..1.43, pyr8 1.49, **pyr7 1.36**,
+**pyr9..13 2.31, 2.63, 3.21, 3.63, 4.21**. *(final numbers pending)*
+
+### 4.3 GATr-cos, 12 epochs (`ainursarimov/ngon-ood-cos-s0`; ~497 s/epoch)
+
+*(pending; epoch 1: 40.5 deg overall median)*
+
+### 4.4 Wigner-D controls (`ngon-ood-wd-ctrl`)
+
+*(pending: L = 8 for 40 epochs, compute-matched; L = 16 for 40 epochs, band covering every test n)*
 
 ## 5. Notes
 
