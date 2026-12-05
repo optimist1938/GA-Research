@@ -54,7 +54,7 @@ no EMA; the full flag lists are in `pose3d/notebooks/ngon-rtx-runner.ipynb`):
 | name | model | band limit |
 |---|---|---|
 | GATr-cos | Scaled GATr flow on Spin(3): GATr vector field with cosine-directed attention over vector + bivector parts and a learnable inverse temperature per head and block (start 120, cap 1000, the SYMSOL-CHILE bottom-view recipe); 368 sphere-cloud condition tokens (HEALPix nside 8 hemisphere, 14 x 14 feature map) | none chosen |
-| DiT-geobias | DiT vector field over the same sphere-cloud tokens; attention logits plus a fixed s cos(angle(R d_h, x_j)), s = 120 (s = 30 would pass only l <~ 8: exp(s cos) weights degree l by ~exp(-l(l+1)/(2s))) | none chosen (s sets a soft one, ~sqrt(2s) ~ 15) |
+| DiT-geobias | DiT vector field over the same sphere-cloud tokens; attention logits plus a fixed s cos(angle(R d_h, x_j)) with the default s = 30 (`--dit_geobias_scale`, config default; the kernels did not override it) | none chosen (the kernel exp(s cos) weights degree l of a single bias term by roughly exp(-l(l+1)/(2s)), a soft scale sqrt(2s) ~ 8 at s = 30; this is a per-layer attention kernel, not a cap on the output's degree, and 4.2 shows the model resolving order 9 regardless) |
 | Wigner-D L=8 | Image2Sphere trunk regressing Wigner-D coefficients up to L = 8 (Lee & Cho 2024 head); **DORE-style**: L = the largest symmetry order in training | L = 8 |
 
 DiT-geobias keeps the repo's default DiT width (dim 112, 4 heads, 4 blocks; 1.16 M parameters in the field against
@@ -119,7 +119,7 @@ the turn (what a band limit below n forces).
 * Its sample-based metrics (ne_med 22..58 deg, axis_med 20..46 deg) describe how broad a band-limited density is
   (samples drawn from max(score, 0)); they are not comparable with a flow's samples and are not used for the ranking.
 
-### 4.2 DiT-geobias (s = 120), 12 epochs (`arynabiaroza/ngon-ood-dit-s0`, second run; ~150 s/epoch, 33 min wall)
+### 4.2 DiT-geobias (s = 30), 12 epochs (`arynabiaroza/ngon-ood-dit-s0`, second run; ~150 s/epoch, 33 min wall)
 
 | | pyr3 | pyr4 | pyr5 | pyr6 | **pyr7** | pyr8 | **pyr9** | **pyr10** | **pyr11** | **pyr12** | **pyr13** |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -231,7 +231,9 @@ The order that comes out is **DiT-geobias > GATr-cos ~ Wigner-D**, not the hoped
 * **Caveats.** One seed per model. GATr-cos's vector field is 12 x smaller than DiT-geobias's (0.10 M vs 1.16 M
   parameters) and learned more slowly (40 deg vs 1.7 deg after epoch 1); the capacity-swapped runs of 4.6 test whether
   this explains the gap. Wigner-D trained 7 min vs 33 / 38 min for the flows; 4.5 has the compute-matched and L = 16
-  controls. DiT-geobias uses s = 120; its soft band (~sqrt(2 s) ~ 15) is above every test order.
+  controls. DiT-geobias ran at the default s = 30 (an earlier draft said 120; the logged config of both DiT kernels shows
+  `dit_geobias_scale=30.0`). The heuristic soft scale sqrt(2 s) ~ 8 of one bias term sits at the edge of the training
+  orders, yet DiT resolves order 9 in phase (A_9 = 0.89): stacked layers and the learned logits are not limited by it.
 
 ## 6. Notes
 
