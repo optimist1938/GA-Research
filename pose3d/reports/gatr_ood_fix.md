@@ -23,7 +23,10 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
   pose token learns every training order and transfers partly (A_7 0.48, A_8 0.66). Second Fable investigation (why
   GATr learns high degrees poorly in general, CPU field-only test) running.
 * 21:10 UTC: D0' (DiT-geobias) and D2 done. DiT still leads on unseen 7 and in distribution; level on unseen 8. D2
-  confirms the frame-locking predicted by the mirror law. Waiting for the second Fable analysis before the next batch.
+  confirms the frame-locking predicted by the mirror law.
+* 21:50 UTC: second Fable analysis done (4.4). `frame_both` implemented and probed; snapshot `30b3a64c55`. Proposed
+  batch G1 (frame_both), G2 (frame_both + final norm), G4 (frame_polar on the unified pyr4..13 bottom view, the
+  in-distribution stall test): **awaiting approval**.
 
 ## 1. Fairness rules followed
 
@@ -60,6 +63,8 @@ by swapping the image for another one).
 |---|---|---|
 | GATr-cos | runner `cos` (baseline) | 3.0e-05 |
 | GATr-cos | `cos` + `--pin_pose_encoding frame_polar` (D1) | 1.3e-05 |
+| GATr-cos | `cos` + `--pin_pose_encoding frame_both` (G1) | 6.4e-05 |
+| GATr-cos | `cos` + `frame_both` + `--gatr_final_norm` (G2) | 4.5e-05 |
 | DiT-geobias | runner `dit` | 61 (not equivariant, by design) |
 
 ## 4. Diagnosis
@@ -111,6 +116,36 @@ Consequences, checked numerically on a random-initialised field (`scripts/gatr_p
 Note on D1: it keeps exact SO(3) equivariance but drops the Pin (flip) typing of the pose. For this data that typing is
 an incorrect assumption (above); keeping a flip law would require typing R e2 as the axial axis, which builds in the
 dataset's mirror convention.
+
+### 4.4 Second analysis (Fable): why GATr learns high degrees poorly even in distribution
+
+Evidence: in the high-irreps benchmark's bottom view (one model for pyr4..13, all seen in training; partial logs of
+`elizavetak0zlova/hirr-p1-a`), GATr-cos ends at the guessing level for every n, anchors 4..6 included (21.9 .. 7.1 deg,
+axis 0.08 deg, twist spectrum at the noise floor, loss flat at 2.32), while the GATr-size DiT-geobias reaches
+0.22-0.47 deg (`avgurpetrovich/hirr-p1-c`). Same stall as D0.
+
+Mechanisms (CPU, random initialisation, synthetic n-gon tokens; scripts in the session scratchpad, to be copied into
+`scripts/` if used in the paper):
+
+1. **The twist channel is closed under `frame` typing.** From its own channels the pose token generates only
+   {1, R e2, R e3, R e2 R e3}, i.e. rotations about R e1. A turn about the object axis R e3 needs R e1 ^ R e2, which
+   has to be assembled from a content-weighted cloud vector. Measured share of the output along (R e1, R e2, R e3):
+   (1.0, 2e-8, 1e-8) for `frame`, (0.44, 0.26, 0.30) for `frame_polar`; response of the object-axis component to
+   turning the polygon: 160x weaker with `frame`. The axis is still learned through the constant e3 token.
+2. **The forced mirror law** (4.1) makes odd n reachable only through chirality in the ResNet features, a per-n
+   memorisation that gets harder with more orders: this is why the 10-order high-irreps run stalls and the 5-order
+   OOD-L run sometimes escapes.
+3. **Second-order read-out under `frame_polar`:** without a bivector in the pose, every velocity is a product of two
+   vectors built in the MLP, a slower start and a noisier fit (D1 0.7 vs DiT 0.3 deg in distribution).
+4. Secondary: content logits are tiny next to the 120-nat cosine term (0.02-0.07 vs DiT 0.25-0.41 nats) and 2-3 of 8
+   pose heads per block attend only to the pose token. The temperature is not the cause (s0 = 30 did not help on CPU).
+5. Front-end roll aliasing bounds every model at n >= 11; shared, so not the gap.
+
+Field-only CPU bench (train 4,5,6; unseen 7,8; twist regression; rel = MSE / target power, corr = correlation):
+DiT s=30: 7 at 0.66 / 0.60, 8 at 0.86 / 0.38. GATr `frame`: n = 5 never learned (0.97 / 0.18), 8 anti-phase
+(corr -0.60). `frame_polar`: learns 4..6, no transfer by step 750. **`frame_both`** (each pose channel carries R e_i as
+a vector and its dual bivector): leaves the plateau fastest and is the only GATr variant that transfers to 7
+(0.75 / 0.59), not to 8. One seed, a regression stand-in for the flow: a mechanism check, not a ranking.
 
 ## 5. Every configuration tried
 
