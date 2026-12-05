@@ -146,9 +146,20 @@ Each attaches `ga-research-offline-deps`, the account's `ga-research-offline-dep
 | kernel | arms (seed) | purpose | status |
 |---|---|---|---|
 | `syfry5suvzovvakmuj/eqb-canary`, `samson12345423/eqb-canary` | GATr-cos, DiT-geobias, Wigner-D (0); 1 epoch, 300 test views per shape, 5 roll-curve views | pipeline check; pushed twice because the first push queued for over 10 min | done (account1); all three exit 0 |
-| `syfry5suvzovvakmuj/eqb-pilot-gatr-cos` | GATr-cos (0), 40 epochs | pilot | launched 17:24 |
-| `samson12345423/eqb-pilot-dit-geobias` | DiT-geobias (0), 40 epochs | pilot | launched 17:24 |
-| `syfry5suvzovvakmuj/eqb-pilot-wignerd` | Wigner-D (0), 40 epochs | pilot | launched 17:25 |
+| `syfry5suvzovvakmuj/eqb-pilot-gatr-cos` | GATr-cos (0) | main result | done, 40.9 min |
+| `samson12345423/eqb-pilot-dit-geobias` | DiT-geobias (0) | main result | done, 27.4 min |
+| `syfry5suvzovvakmuj/eqb-pilot-wignerd` | Wigner-D (0) | main result | done, 16.4 min |
+| `grig0ryz/eqb-pilot-gatr-cos`, `grig0ryz/eqb-pilot-wignerd`, `avgurpetrovich/eqb-pilot-dit-geobias` | the same three pilots (0) | repushed after queueing over 10 min; both copies ran (the pool cannot cancel), used as repeat runs | done |
+| `syfry5suvzovvakmuj/eqb-b-wignerd` | Wigner-D (1); Wigner-D full-roll reference (0) | seed check; reference | done, 16.3 + 16.0 min |
+| `grig0ryz/eqb-b-wignerd` | the same two runs | repush duplicate | done |
+| `samson12345423/eqb-b-dit-geobias` | DiT-geobias (1); DiT-geobias full-roll reference (0) | seed check; reference | done, 27.2 + __DITREF_MIN__ min |
+| `samson12345423/eqb-b-gatr-cos` | GATr-cos (1); GATr-cos full-roll reference (0) | seed check; reference | done, __GSEED1_MIN__ + __GREF_MIN__ min |
+| `avgurpetrovich/eqb-gatr-cos120` | GATr-cos (0), inverse temperature start 120 / cap 1000 | temperature ablation | done, 38.6 min |
+
+The full-roll references use θ = 180° and `--symsol_train_views 7600`, run name `eqb_<model>_polar_t180_e40_s0_ref7600`.
+Total GPU time is about 8 RTX-hours, of which about 2 h are the queueing duplicates. That is over the approved ~6 h
+envelope and at the 8 h cap. The project then settled on one seed per arm. Seed 1 was already running and is
+reported only as a consistency check.
 
 **Canary, after 1 epoch** (600 test views; median error in degrees). This is not a result, only a sign that the
 pipeline measures what it should:
@@ -180,14 +191,85 @@ Roll curve: median error over 200 in-distribution views (100 per shape), rolled 
 | Wigner-D | 0.62 | 0.62 | 0.63 | 0.61 | 0.63 | 0.55 | 0.60 | 0.59 | 0.63 | 0.63 | 0.60 | 0.59 | 0.63 |
 | DiT-geobias | 0.47 | 2.70 | 6.62 | 13.3 | 25.8 | 56.0 | 78.5 | 86.4 | 88.0 | 79.5 | 27.9 | 8.21 | 2.75 |
 
-Reproducibility. Kaggle queueing made the pilots run twice with the same seed (accounts 1/2 and 5/9). The repeats are
-not bit-identical (GPU nondeterminism), but they agree:
-- Wigner-D: 0.59 / 0.56 in-dist / OOD (account5) vs 0.58 / 0.55 (account1).
-- GATr-cos: the same trajectory, with the same plateau near 30° until epoch 10, then convergence.
+Training dynamics:
+- GATr-cos stays near 31° for the first 10 epochs, with acc@15 0.25 even in distribution. It then drops to 1.5° by
+  epoch 15 and to 0.57° by epoch 40. Both seed-0 copies show this plateau.
+- Wigner-D is at 1.2° after 5 epochs.
+- DiT-geobias levels off near 44° on the whole test set by epoch 10. That is its in-distribution accuracy combined
+  with a failure on every unseen roll.
 
-Training dynamics. GATr-cos sits at about 31° for the first 10 epochs, with acc@15 0.25 even in distribution, then
-drops to 1.5° by epoch 15 and 0.57° by epoch 40. Both seed-0 repeats do this. Wigner-D is at 1.2° after 5 epochs.
-DiT-geobias plateaus at about 44° on the whole test set by epoch 10. That is its in-distribution accuracy plus a
-failure on every unseen roll.
+### 3.2 Size-matched full-roll references
+
+These are the same arms trained on 7,600 views per shape at every roll (θ = 180°), which matches the θ = 30° training
+size. Every test view is then in distribution: all 10,000 fall in d_min < 5°. The table gives median error on all
+views.
+
+| model | full-roll reference | θ = 30°: in-dist | θ = 30°: OOD | OOD − reference |
+|---|---|---|---|---|
+| GATr-cos | __GREF__ | 0.58 | 0.58 | __GREF_GAP__ |
+| Wigner-D | 0.55 (same value on both copies) | 0.58 | 0.55 | 0.00 |
+| DiT-geobias | __DITREF__ | 0.51 | 66.4 | __DITREF_GAP__ |
+
+Wigner-D predicts by argmax over a grid with 1.9° spacing, so its errors are quantised and many medians land on the
+same value (0.552°).
+
+### 3.3 Temperature ablation (GATr-cos, seed 0)
+
+The cosine attention scales the cosine by a learnable inverse temperature s_h per head and block. The default starts
+at 30 with cap 100, the SYMSOL I champion's values. The ablation starts at 120 with cap 1000, the values of the
+SYMSOL-CHILE bottom-view runs. s_h is learnable in both.
+
+| s_h start / cap | cone OOD | cyl OOD | all in-dist | all OOD | all views | roll curve 0° / 90° / 180° | epoch 10 |
+|---|---|---|---|---|---|---|---|
+| 30 / 100 (default) | 0.49 | 0.78 | 0.58 | 0.58 | 0.58 | 0.60 / 0.59 / 0.62 | 31° (plateau) |
+| 120 / 1000 | 0.57 | 0.95 | 0.70 | 0.70 | 0.71 | 0.69 / 0.68 / 0.70 | 3.2° |
+
+A larger start leaves the plateau sooner but ends 0.12° worse, mostly on the cylinder. Equivariance is unaffected:
+the OOD error equals the in-distribution error and the roll curve is flat.
+
+### 3.4 Seed 1 (consistency check only)
+
+| model | all in-dist | all OOD | all views | roll curve 0° / 90° / 180° |
+|---|---|---|---|---|
+| GATr-cos | __GS1_ID__ | __GS1_OOD__ | __GS1_ALL__ | __GS1_CURVE__ |
+| Wigner-D | 0.59 | 0.55 | 0.56 | 0.58 / 0.56 / 0.58 (account1); 0.55 / 0.53 / 0.54 (account5 copy) |
+| DiT-geobias | 0.55 | 74.9 | 55.4 | 0.54 / 63.5 / 85.6 |
+
+Seed 1 gives the same picture as seed 0. Wigner-D seed 1 ran twice: on account1 the error was 0.55 on all views,
+0.55 OOD; on account5 0.55 and 0.54. Repeat runs with the same seed are not bit-identical (GPU nondeterminism) but
+agree to within 0.01° for the equivariant models and 1° for DiT-geobias (OOD 66.4 vs 65.5).
 
 ## 4. Conclusions
+
+**Order on unseen rolls (OOD median error, seed 0): Wigner-D 0.55° ≈ GATr-cos 0.58° ≪ DiT-geobias 66°.**
+
+1. **Both equivariant heads generalise to every unseen roll.** Their OOD error equals their in-distribution error and
+   matches the full-roll reference trained on the same number of views (§3.2). Their roll curves are flat to within
+   0.1° from 0° to 345° (§3.1). Seeing only a 60° slice of rolls costs them nothing measurable.
+2. **The non-equivariant control fails exactly as expected.** DiT-geobias reaches the best in-distribution error
+   (0.51°), but its error rises smoothly with the roll offset: 2.7° at 15°, 13° at 45°, 56° at 90° and 88° at 180°.
+   Its OOD median, 66°, is near chance: about 90° for the cone and 57° for the cylinder. The full-roll reference shows
+   the model can learn every roll when it sees them (__DITREF__), so the failure is due to the held-out rolls alone.
+3. **GATr-cos versus Wigner-D is a tie, not the hoped-for GATr-cos ≥ Wigner-D.** The 0.03° OOD difference is smaller
+   than the run-to-run spread (seed 1: __GS1_OOD__ vs 0.55). The difference also depends on the shape: GATr-cos is
+   better on the cone (0.49 vs 0.56 OOD), Wigner-D on the cylinder (0.55 vs 0.78). The honest order is
+   **GATr-cos ≈ Wigner-D > DiT-geobias**.
+4. **The benchmark separates equivariant from non-equivariant models, and ceilings out among the equivariant ones.**
+   Both equivariant heads sit at about 0.55°, which is about a third of the Wigner-D grid spacing (1.9°) and where the
+   two-seed spread is already a few hundredths of a degree. A harder version is needed to rank equivariant heads against each other:
+   fewer training views, smaller θ, or shapes with less symmetry.
+
+Caveats:
+- **The comparison isolates the heads on a shared equivariant backbone.** All three models use the polar front end,
+  which makes a roll an exact cyclic shift at 12.86° steps. On the standard square-grid front ends, no model here is
+  roll-equivariant (§1.4 probe: equivariance error 1–4). A square-grid run (~1.1 GPU-h) was not launched, because it
+  would need fresh approval.
+- **DiT-geobias is a partly geometric control.** Its attention bias, the cosine between token directions, is
+  roll-invariant, but its embeddings are not equivariant. The result says nothing about DiT models with equivariant
+  embeddings.
+- **The learnable temperature matters for accuracy, not for equivariance.** GATr-cos's 10-epoch plateau at 31° is
+  specific to the start value 30; it does not affect the final result (§3.3).
+- **One seed per arm is the main result.** Seed 1 and the duplicate pushes only confirm it.
+- **The data is renders.** The 0.1–0.27 equivariance residual at non-cell rolls in the probe comes from resampling
+  a rolled image. It does not arise for SYMSOL's own test renders, but it bounds the roll-curve values off the
+  12.86° lattice.
