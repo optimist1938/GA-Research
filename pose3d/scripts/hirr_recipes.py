@@ -19,7 +19,7 @@ REGIMES = {
     "bottom": ["--symsol_dir", "hirr_bottom", "--symsol_shapes", PYR],
     **{f"tilt{c}": ["--symsol_dir", f"hirr_tilt{c}", "--symsol_shapes", PYR + ",prism7,prism10"] for c in (30, 60, 90)},
 }
-DATA = ["--dataset", "symsol", "--symsol_test_views", "300", "--no-use_warp", "--no-use_synth", "--no-ddp",
+DATA = ["--dataset", "symsol", "--symsol_test_views", "100", "--no-use_warp", "--no-use_synth", "--no-ddp",
         "--batch_size", "64", "--optimizer", "adamw", "--lr", "1e-4", "--lr_scaling", "sqrt", "--lr_schedule", "cosine",
         "--warmup_epochs", "0", "--no-ema", "--encoder", "resnet50", "--symsol_likelihood", "--symsol_ll_equivalents", "1"]
 FLOW = ["--model", "clifford_flow", "--cond_tokens", "spherecloud", "--pose_tokens", "frame_pin", "--condition_head", "none",
