@@ -40,7 +40,7 @@ Test sets: `uniform` = random rotations, `orig` = annotated pose. "sym" = symmet
 |---|---|---|---|---|
 | GATr-cos | **7.64** | **7.13** | **3.37** | **3.25** |
 | DiT | 18.51 | 18.41 | 4.98 | 5.12 |
-| DiT + bias | running | | | |
+| DiT + bias | 15.92 | 15.35 | 4.54 | 4.52 |
 
 ## 5. Bottles on real Pascal (full train, upright): plain vs symmetry-aware
 
