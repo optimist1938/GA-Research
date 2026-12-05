@@ -26,7 +26,18 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
   confirms the frame-locking predicted by the mirror law.
 * 21:50 UTC: second Fable analysis done (4.4). `frame_both` implemented and probed; snapshot `30b3a64c55`. Proposed
   batch G1 (frame_both), G2 (frame_both + final norm), G4 (frame_polar on the unified pyr4..13 bottom view, the
-  in-distribution stall test): **awaiting approval**.
+  in-distribution stall test), plus G5 (DiT-geobias with `frame_both`: a fairness control, since DiT reads the same pose
+  tensor through one linear layer and should be unaffected). Approved by the user.
+* 21:59 UTC: batch 2 launched: `grig0ryz/gatr-ood-dev-cosboth` (G1), `grig0ryz/gatr-ood-dev-cosbothnorm` (G2),
+  `avgurpetrovich/gatr-ood-hirrb-cospolar` (G4), `avgurpetrovich/gatr-ood-dev-ditboth` (G5). ETA ~22:20-22:32.
+
+  Meaning of `frame_both`: the bivector part of pose channel i holds dual(R e_i), which for a rotation frame equals the
+  oriented plane of the other two axes (R e2 ^ R e3, R e3 ^ R e1, R e1 ^ R e2): the plane one turns in when spinning
+  about R e_i. A velocity is omega_1 B_1 + omega_2 B_2 + omega_3 B_3, so the field can output "a number read from the
+  image times the object-axis plane" in one step. No information is added (the planes are products of the vectors
+  already given); it shortens the path GATr would otherwise build with a geometric product. With all three axes as
+  vectors, the pose's block-1 query direction is a R e1 + b R e2 + c R e3 = R d_h with a learned d_h per head, the
+  equivariant form of DiT-geobias's cos(angle(R d_h, x_j)); under `frame` d_h was confined to the e2-e3 plane.
 
 ## 1. Fairness rules followed
 
