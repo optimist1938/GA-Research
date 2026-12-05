@@ -88,4 +88,4 @@ open the folder as a vault → Settings → Community plugins → turn off Restr
 
 ## Not here
 
-Graphs and training curves (see W&B and the reports under `pose3d/reports/`), and any secret or credential.
+Graphs and training curves (see Weights & Biases (W&B) and the reports under `pose3d/reports/`), and any secret or credential.
