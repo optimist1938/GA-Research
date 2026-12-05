@@ -153,7 +153,7 @@ Each attaches `ga-research-offline-deps`, the account's `ga-research-offline-dep
 | `syfry5suvzovvakmuj/eqb-b-wignerd` | Wigner-D (1); Wigner-D full-roll reference (0) | seed check; reference | done, 16.3 + 16.0 min |
 | `grig0ryz/eqb-b-wignerd` | the same two runs | repush duplicate | done |
 | `samson12345423/eqb-b-dit-geobias` | DiT-geobias (1); DiT-geobias full-roll reference (0) | seed check; reference | done, 27.2 + 26.6 min |
-| `samson12345423/eqb-b-gatr-cos` | GATr-cos (1); GATr-cos full-roll reference (0) | seed check; reference | done, 38.2 + __GREF_MIN__ min |
+| `samson12345423/eqb-b-gatr-cos` | GATr-cos (1); GATr-cos full-roll reference (0) | seed check; reference | done, 38.2 + ~39 min |
 | `avgurpetrovich/eqb-gatr-cos120` | GATr-cos (0), inverse temperature start 120 / cap 1000 | temperature ablation | done, 38.6 min |
 
 The full-roll references use θ = 180° and `--symsol_train_views 7600`, run name `eqb_<model>_polar_t180_e40_s0_ref7600`.
@@ -206,7 +206,7 @@ views.
 
 | model | full-roll reference | θ = 30°: in-dist | θ = 30°: OOD | OOD − reference |
 |---|---|---|---|---|
-| GATr-cos | __GREF__ | 0.58 | 0.58 | __GREF_GAP__ |
+| GATr-cos | 0.57 (acc@15 0.991) | 0.58 | 0.58 | +0.01 |
 | Wigner-D | 0.55 (same value on both copies) | 0.58 | 0.55 | 0.00 |
 | DiT-geobias | 0.56 (acc@15 0.994) | 0.51 | 66.4 | +65.8 |
 
@@ -241,15 +241,17 @@ agree to within 0.01° for the equivariant models and 1° for DiT-geobias (OOD 6
 
 ## 4. Conclusions
 
-**Order on unseen rolls (OOD median error, seed 0): Wigner-D 0.55° ≈ GATr-cos 0.58° ≪ DiT-geobias 66°.**
+**Order on unseen rolls (OOD median error, seed 0): Wigner-D 0.55° ≈ GATr-cos 0.58° ≪ DiT-geobias 66°.** With seed 1
+the order of the first two flips: GATr-cos 0.51°, Wigner-D 0.55°, DiT-geobias 75°.
 
 1. **Both equivariant heads generalise to every unseen roll.** Their OOD error equals their in-distribution error and
    matches the full-roll reference trained on the same number of views (§3.2). Their roll curves are flat to within
-   0.1° from 0° to 345° (§3.1). Seeing only a 60° slice of rolls costs them nothing measurable.
+   0.15° from 0° to 345° (§3.1, §3.4). Seeing only a 60° slice of rolls costs them nothing measurable.
 2. **The non-equivariant control fails exactly as expected.** DiT-geobias reaches the best in-distribution error
    (0.51°), but its error rises smoothly with the roll offset: 2.7° at 15°, 13° at 45°, 56° at 90° and 88° at 180°.
    Its OOD median, 66°, is near chance: about 90° for the cone and 57° for the cylinder. The full-roll reference shows
-   the model can learn every roll when it sees them (0.56° on every roll, acc@15 0.994), so the failure is due to the held-out rolls alone.
+   the model can learn every roll when
+   it sees them (0.56° on every roll, acc@15 0.994), so the failure is due to the held-out rolls alone.
 3. **GATr-cos versus Wigner-D is a tie, not the hoped-for GATr-cos ≥ Wigner-D.** Their order flips between seeds:
    OOD medians are 0.58 (GATr-cos) vs 0.55 (Wigner-D) for seed 0, and 0.51 vs 0.55 for seed 1. The ranking also
    depends on the shape. GATr-cos is better on the cone (OOD 0.49 / 0.44 vs Wigner-D 0.56 / 0.54); Wigner-D is better
@@ -258,9 +260,9 @@ agree to within 0.01° for the equivariant models and 1° for DiT-geobias (OOD 6
    of distribution, so it is not an equivariance failure. The honest order is **GATr-cos ≈ Wigner-D > DiT-geobias**.
    On median error GATr-cos is equal or better; on the tail Wigner-D is better.
 4. **The benchmark separates equivariant from non-equivariant models, and ceilings out among the equivariant ones.**
-   Both equivariant heads sit at about 0.55°, which is about a third of the Wigner-D grid spacing (1.9°) and where the
-   two-seed spread is already a few hundredths of a degree. A harder version is needed to rank equivariant heads against each other:
-   fewer training views, smaller θ, or shapes with less symmetry.
+   Both equivariant heads sit at about 0.55°, under a third of the Wigner-D grid spacing (1.9°). There the
+   seed-to-seed difference (0.07° for GATr-cos) is as large as the gap between the heads. Ranking equivariant heads
+   against each other needs a harder version: fewer training views, a smaller θ, or harder shapes.
 
 Caveats:
 - **The comparison isolates the heads on a shared equivariant backbone.** All three models use the polar front end,
@@ -270,8 +272,8 @@ Caveats:
 - **DiT-geobias is a partly geometric control.** Its attention bias, the cosine between token directions, is
   roll-invariant, but its embeddings are not equivariant. The result says nothing about DiT models with equivariant
   embeddings.
-- **The learnable temperature matters for accuracy, not for equivariance.** GATr-cos's 10-epoch plateau at 31° is
-  specific to the start value 30; it does not affect the final result (§3.3).
+- **The temperature start changes accuracy and training speed, not equivariance.** Starting s_h at 120 instead of
+  30 removes GATr-cos's 10-epoch plateau at 31° but ends 0.12° worse (§3.3).
 - **One seed per arm is the main result.** Seed 1 and the duplicate pushes only confirm it.
 - **The data is renders.** The 0.1–0.27 equivariance residual at non-cell rolls in the probe comes from resampling
   a rolled image. It does not arise for SYMSOL's own test renders, but it bounds the roll-curve values off the
