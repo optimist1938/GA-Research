@@ -2,6 +2,9 @@
 
 Status: in progress (2026-12-05). Branch `high-irreps-benchmark`.
 
+**One seed per configuration (seed 0), at the user's request**: differences smaller than the run-to-run spread of a
+single seed cannot be told apart here.
+
 ## What I think of the design
 
 _(written before the runs; revised at the end)_
