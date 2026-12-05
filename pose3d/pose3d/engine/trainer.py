@@ -15,7 +15,7 @@ from pose3d.engine.distributed import (
     all_reduce_sum, is_main, sync_buffers, wrap_ddp,
 )
 from pose3d.datasets.modelnet_points import CLASSES as MODELNET10_CLASSES
-from pose3d.datasets.symsol import SHAPE_SETS
+from pose3d.datasets.symsol import SHAPE_SETS, shape_names
 from pose3d.engine.likelihood import LOG_UNIFORM, symsol_log_likelihood
 from pose3d.engine.metrics import acc_at, calculate_evaluation_metrics, macro_metrics
 from pose3d.engine.highsym_eval import final_highsym_evaluation
@@ -454,7 +454,7 @@ def final_evaluation(model, val_loader, run, cfg, raw_model=None):
         for c, v in per_shape.items():
             metrics[f"final_log_likelihood_class{c}"] = v
         if is_main():
-            names = SHAPE_SETS[d.symsol_set]
+            names = shape_names(cfg)
             print(f"SYMSOL log-likelihood (mean over shapes, uniform = {LOG_UNIFORM:.2f}): "
                   f"{metrics['final_log_likelihood']:.3f}  "
                   + "  ".join(f"{names[c]} {v:.3f}" for c, v in per_shape.items()))
@@ -477,7 +477,7 @@ def final_evaluation(model, val_loader, run, cfg, raw_model=None):
             metrics["final_grid_ll_rare_labels"] = int(n_rare)
             for c, v in per_shape.items():
                 metrics[f"final_grid_log_likelihood_class{c}"] = v
-            names = SHAPE_SETS[d.symsol_set]
+            names = shape_names(cfg)
             print(f"SYMSOL grid log-likelihood (I2S grid, level {d.symsol_grid_ll_rec_level}, "
                   f"{d.symsol_grid_ll_views} views per shape): {metrics['final_grid_log_likelihood']:.3f}  "
                   + "  ".join(f"{names[c]} {v:.3f}" for c, v in per_shape.items()), flush=True)
@@ -504,7 +504,7 @@ def final_evaluation(model, val_loader, run, cfg, raw_model=None):
             print(f"{'class':>12} {'median':>8} {'acc@15':>8} {'acc@30':>8}")
             for c, m in macro["class_medians"].items():
                 name = (PASCAL3D_CLASSES[c] if cfg.run.dataset in ("pascal", "pascal_highsym") and c < len(PASCAL3D_CLASSES)
-                        else SHAPE_SETS[cfg.data.symsol_set][c] if cfg.run.dataset in ("symsol", "symsol_points")
+                        else shape_names(cfg)[c] if cfg.run.dataset in ("symsol", "symsol_points")
                         else MODELNET10_CLASSES[c] if cfg.run.dataset.startswith("modelnet10") else str(c))
                 print(f"{name:>12} {m:>8.2f} {macro['class_acc@15'][c]:>8.3f} {macro['class_acc@30'][c]:>8.3f}")
         log_offline_sync(run, cfg, step=cfg.train.n_epochs, metrics=metrics, final=True)

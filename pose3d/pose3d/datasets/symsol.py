@@ -39,6 +39,15 @@ MAX_EQUIVALENTS = 720
 TO_CAMERA = np.eye(3)
 
 
+def shape_names(cfg):
+    """Names of the test classes: the n-gon test shapes (--symsol_shapes / --symsol_test_shapes), else the SYMSOL set."""
+    d = cfg.data
+    if getattr(d, "symsol_shapes", ""):
+        from pose3d.datasets.ngon import split_shapes
+        return split_shapes(d.symsol_test_shapes) or split_shapes(d.symsol_shapes)
+    return SHAPE_SETS[d.symsol_set]
+
+
 def to_camera_frame(rots):
     return np.einsum("ij,...jk->...ik", TO_CAMERA, rots).astype(np.float32)
 

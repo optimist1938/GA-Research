@@ -343,6 +343,17 @@ class DataConfig:
     # three, DiT the icosahedron), see reports. With a uniform R0 every equivalent is still chosen equally often,
     # so the flow learns the same symmetric distribution and the likelihood is unchanged in meaning.
     symsol_nearest_coupling: bool = False
+    # N-gon benchmarks (datasets/ngon.py, reports/ngon_benchmarks.md). symsol_shapes: comma-separated shapes to train on
+    # (e.g. "pyr3,pyr4,pyr5,pyr6,pyr8"); set, it replaces symsol_set and reads <path_to_datasets>/<symsol_dir>/{train,test}/
+    # <shape>.npz. symsol_test_shapes: the shapes to test on, which may differ from the training shapes (unseen n);
+    # empty: the training shapes. symsol_max_tilt: keep only views whose tilt (angle between the object axis and the
+    # optical axis) is at most this many degrees, in both splits; None: all views of the files.
+    symsol_dir: str = "ngon_bottom"
+    symsol_shapes: str = ""
+    symsol_test_shapes: str = ""
+    symsol_max_tilt: Optional[float] = None
+    # N-gon final evaluation (engine/ngon_eval.py): samples drawn per test image for the twist spectrum and mode shares.
+    ngon_eval_samples: int = 64
 
 
 @dataclass
