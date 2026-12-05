@@ -13,7 +13,11 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
 * 2026-12-05 20:30 UTC: branch `gatr-ood-fix` created from `origin/ood-l-benchmark` (`origin/cloud-infra` already
   included). Pool checked (accounts 9 and 5; account 9 has one run of another session). The n-gon renders re-hosted as
   private datasets `avgurpetrovich/ngon-bottom` and `grig0ryz/ngon-bottom`. CPU equivariance probe written
-  (`scripts/gatr_field_probe.py`). Hypothesis ranking and development protocol: in progress.
+  (`scripts/gatr_field_probe.py`).
+* 20:55 UTC: Fable hypothesis ranking done (section 4); development protocol fixed (section 2). Implemented
+  `--pin_pose_encoding frame_polar` (candidate fix D1) and `--ngon_label_turn` (diagnostic D2), both probed (section 3).
+  Snapshot `068b211973` uploaded. First dev batch (D0, D0', D1, D2) prepared, **waiting for human approval** (~55 min
+  wall, ~2 GPU-hours).
 
 ## 1. Fairness rules followed
 
@@ -24,9 +28,21 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
   (section 2); every configuration tried is recorded (section 5).
 * Equal treatment: any change that is not GATr-specific is applied to DiT-geobias and Wigner-D, which are rerun.
 
-## 2. Development protocol
+## 2. Development protocol (fixed before any experiment; designed by Fable)
 
-(to be fixed before the first experiment)
+* **Dev split:** train {3,4,5,6} (7,500 views per shape, 12 epochs, seed 0); validate on unseen {7, 8}. 8 tests the even
+  branch of the leading hypothesis, 7 the odd one. Orders 9..13 are not evaluated in any dev run (they are dropped from
+  `--symsol_test_shapes`).
+* **Metrics:** A_7, A_8 (phase-aligned n-fold strength), medoid error on 7 and 8, dominant order share, in-distribution
+  medoid on 3..6, and the CPU field equivariance error.
+* **Decision rule:** the configuration with the highest mean(A_7, A_8), subject to in-distribution medoid <= 0.6 deg and
+  the field equivariance error at float precision; ties within 0.05 go to the fewest changes. Fixed before any final run.
+* **Final:** one run per model (GATr fix, GATr-cos baseline numbers from the earlier report, DiT-geobias, Wigner-D) on the
+  original split, train {3,4,5,6,8}, 12 epochs x 10,000 views, test 3..13. Order 7 was used for selection in dev (with
+  a different training set), so it is reported as "dev-selected"; the headline is 9..13. Any non-GATr-specific change
+  is given identically to DiT-geobias and Wigner-D.
+* **Regression checks:** in-distribution orders against `ood_l_benchmark.md`, and one SYMSOL I 10% run of the selected
+  GATr configuration against the recorded GATr-cos number (not used for selection).
 
 ## 3. Equivariance probe
 
@@ -37,11 +53,58 @@ by swapping the image for another one).
 | field | config | field err |
 |---|---|---|
 | GATr-cos | runner `cos` (baseline) | 3.0e-05 |
+| GATr-cos | `cos` + `--pin_pose_encoding frame_polar` (D1) | 1.3e-05 |
 | DiT-geobias | runner `dit` | 61 (not equivariant, by design) |
 
 ## 4. Diagnosis
 
-(in progress)
+### 4.1 Leading hypothesis (Fable, from the code and a CPU probe at random initialisation)
+
+**The pose token's Pin typing builds in a mirror law that is false for odd pyramids and hides the vertex direction.**
+`_pin_velocity` (`models/clifford_flow.py`) gives GATr the pose as l = (R e1) e123 (a bivector, axial) and R e2, R e3
+(vectors, polar). GATr is Pin(3,0,1)-equivariant, so a reflection M across the plane normal to R e1 leaves the pose token
+unchanged; the field is therefore forced to satisfy twist(R; M.cloud) = -twist(R; cloud). That is the physical law only
+for objects mirror-symmetric under body e1 -> -e1. The pyramid's vertex 0 lies on body +e1
+(`datasets/symsol_chile.py`, vertices at azimuth 2 pi k / n), so that mirror is an object symmetry for even n only; for
+odd n the true mirror is e2 -> -e2.
+
+Consequences, checked numerically on a random-initialised field (`scripts/gatr_pose_typing_probe.py`):
+
+* In block 1 a condition token's key is exactly a_c x_j (vector part only, bivector part 0), so the pose query that
+  can align with a token lies in span(R e2, R e3): every head's pose-to-ring cosine has its extremum at relative azimuth
+  90 or 270 deg from R e1 (mirror asymmetry <= 2e-7). DiT-geobias has a free learned axis d_h per head.
+* Even n: the probe at theta +- 90 deg sees a vertex if n = 0 mod 4 and an edge midpoint if n = 2 mod 4, so the sign of
+  the rule has to be memorised per n (train: 4, 8 vertex; 6 midpoint). An unseen 10-gon treated like 8 lands exactly
+  half a period off, which matches A_10 = -0.43.
+* Odd n: the truth violates the forced law; equilibria sit +- 90/n off unless chirality-sensitive ResNet features
+  (per-n, not transferable) break the tie, matching n = 9 (right order, random turn) and n = 7 (half aligned).
+* With all three axes polar (`frame_polar`), the heads' extrema spread over arbitrary azimuths.
+
+### 4.2 Other hypotheses, ranked lower
+
+2. **Front end not roll-equivariant** (14x14 map, HEALPix spacing ~7 deg): real and likely bounds every model at
+   n >= 11-12, but shared by both flows, so it cannot explain the GATr / DiT gap. Tested only after 4.1, with the polar
+   front end given to every model.
+3. **Temperature cannot rise:** with Adam the log-temperature moves at most ~lr per step; with lr 1.41e-4 (sqrt scaling,
+   reference batch 32), 9,375 steps and the cosine schedule, log s can move by <= ~0.66, i.e. s in ~62..233 (the cap
+   1000 is unreachable). The observed drift (120 -> 103..118) is far inside that range: the gradient does not ask for
+   sharper attention. The cosine is also diluted by the bivector blades (effective gain < s). "Too sharp" (5 deg kernel
+   vs 7 deg grid) remains a cheap side test (s0 = 30).
+4. **Other:** DiT has a global pooled-context path (`pooled_embed(cond.mean)` into AdaLN) that GATr lacks. No bug was
+   found in the distance terms, read-out, loss or sampler.
+
+### 4.3 First dev batch (pending approval)
+
+| id | config (dev split) | role | prediction if 4.1 holds |
+|---|---|---|---|
+| D0 | `cos` | baseline | A_8 ~ 0 or negative, A_7 <= 0.5 |
+| D0' | `dit` | baseline | A_7, A_8 >= 0.9 |
+| D1 | `cos` + `--pin_pose_encoding frame_polar` | candidate fix: exact SO(3), no n information, GATr-specific | A_7, A_8 move towards DiT |
+| D2 | `cos` + `--ngon_label_turn 90` | diagnostic only (tunes the frame convention, never a candidate) | A_7, A_8 fixed |
+
+Note on D1: it keeps exact SO(3) equivariance but drops the Pin (flip) typing of the pose. For this data that typing is
+an incorrect assumption (above); keeping a flip law would require typing R e2 as the axial axis, which builds in the
+dataset's mirror convention.
 
 ## 5. Every configuration tried
 
