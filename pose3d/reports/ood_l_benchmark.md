@@ -116,10 +116,32 @@ the turn (what a band limit below n forces).
 * Its sample-based metrics (ne_med 22..58 deg, axis_med 20..46 deg) describe how broad a band-limited density is
   (samples drawn from max(score, 0)); they are not comparable with a flow's samples and are not used for the ranking.
 
-### 4.2 DiT-geobias (s = 120), 12 epochs (`arynabiaroza/ngon-ood-dit-s0`, second run; ~150 s/epoch)
+### 4.2 DiT-geobias (s = 120), 12 epochs (`arynabiaroza/ngon-ood-dit-s0`, second run; ~150 s/epoch, 33 min wall)
 
-After epoch 1 (validation medoid, 100 views per shape): pyr3..6 1.11..1.43, pyr8 1.49, **pyr7 1.36**,
-**pyr9..13 2.31, 2.63, 3.21, 3.63, 4.21**. *(final numbers pending)*
+| | pyr3 | pyr4 | pyr5 | pyr6 | **pyr7** | pyr8 | **pyr9** | **pyr10** | **pyr11** | **pyr12** | **pyr13** |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| split | in | in | in | in | interp | in | extrap | extrap | extrap | extrap | extrap |
+| medoid (deg) | 0.21 | 0.21 | 0.22 | 0.20 | **0.28** | 0.27 | **0.57** | **2.87** | **4.53** | 7.54 | 7.59 |
+| ring guess 90/n | 30.0 | 22.5 | 18.0 | 15.0 | 12.9 | 11.3 | 10.0 | 9.0 | 8.2 | 7.5 | 6.9 |
+| samples: ne_med | 0.24 | 0.24 | 0.23 | 0.22 | 0.32 | 0.31 | 0.67 | 2.50 | 5.09 | 6.74 | 6.90 |
+| samples: axis_med | 0.15 | 0.15 | 0.14 | 0.15 | 0.20 | 0.17 | 0.29 | 0.52 | 0.56 | 0.48 | 0.42 |
+| twist spectrum peak k | 3 | 4 | 5 | 6 | **7** | 8 | **9** | **10** | **11** | (4) | (4) |
+| R_n | 1.00 | 1.00 | 0.99 | 0.99 | **0.99** | 0.97 | **0.89** | **0.61** | **0.34** | 0.17 | 0.18 |
+| coverage | 0.97 | 0.98 | 0.90 | 0.91 | 0.88 | 0.93 | 0.88 | 0.84 | 0.78 | 0.69 | 0.58 |
+
+(Noise floor of R_k with S = 32: 0.16. Coverage of an exactly even sampler at S = 32 drops with n by multinomial
+noise alone, to ~0.8 at n = 11..13, so the coverage of 7..11 is that of an even spread.)
+
+* **Unseen pyr7 and pyr9:** solved as well as the training shapes: the samples sit on all n correct poses (R_n 0.99 and
+  0.89, peak exactly at k = n, coverage like the seen shapes), median error 0.3 / 0.6 deg.
+* **pyr10, pyr11:** still the right symmetry (peak at k = n; R_n 0.61, 0.34), blurrier: 2.9 / 4.5 deg, half the ring guess.
+* **pyr12, pyr13:** lost: no peak at n (R_n at the noise floor), errors at the ring-guess level; the axis stays right
+  (0.4..0.5 deg). The weak excess at k = 4, 5 (R_4 0.36 / 0.43) is a 4-fold bias in the turn, not an answer of a training
+  order's set (no peak at 3, 5, 6 or 8 above it).
+* **Extrapolation fades with training.** Validation medoid errors for pyr11 / 12 / 13 at epochs 1, 4, 7, 10, 12:
+  3.2 / 3.6 / 4.2, 6.9 / 6.7 / 6.7, 6.1 / 6.5 / 5.0, 5.5 / 5.8 / 6.7, 5.8 / 7.6 / 7.2, while pyr7 / pyr9 / pyr10 improve
+  or hold (1.4 -> 0.3, 2.3 -> 0.6, 2.6 -> 2.5). Training longer on n <= 8 sharpens what it knows and erodes the far
+  extrapolation.
 
 ### 4.3 GATr-cos, 12 epochs (`ainursarimov/ngon-ood-cos-s0`; ~497 s/epoch)
 

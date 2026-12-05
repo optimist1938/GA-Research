@@ -37,3 +37,42 @@ Class-averaged (macro): mean of per-class medians 6.159320040182634, acc@15 0.88
        pyr13     6.09    1.000    1.000
 ==== DONE ngon_ood_wd8_e12_s0 rc=0 wall=9.1 min
 ==== RUN ngon_ood_dit_e12_s0 (watchdog 110 min)
+Median rotation error 1.6992716789245605, acc@15 0.9745, acc@30 0.9991 (152s)
+Class-mean median rotation error 2.16306378624656
+Median rotation error 1.4609862565994263, acc@15 0.9791, acc@30 0.9991 (149s)
+Class-mean median rotation error 2.8818869915875522
+Median rotation error 0.9873439073562622, acc@15 0.9900, acc@30 1.0000 (149s)
+Class-mean median rotation error 2.290739877657457
+Median rotation error 0.6705638766288757, acc@15 0.9882, acc@30 1.0000 (148s)
+Class-mean median rotation error 2.1139997894113716
+Median rotation error 0.4760122001171112, acc@15 0.9873, acc@30 1.0000 (148s)
+Class-mean median rotation error 2.2840468964793463
+NGON_CHECKPOINT /kaggle/working/ngon_ood_dit_e12_s0.final.pth
+NGON shape=pyr3 n=3 split=in images=100 S=32 ne_med=0.24 ne_img_med=0.24 acc5=0.991 axis_med=0.15 R_n=0.997 peak_k=3 coverage=0.973 eff_modes=0.965 noise=0.16 R_1..16=[0.16 0.16 1.00 0.16 0.17 0.99 0.17 0.17 0.99 0.17 0.17 0.99 0.16 0.17 0.98 0.16] t=7s
+NGON shape=pyr4 n=4 split=in images=100 S=32 ne_med=0.24 ne_img_med=0.24 acc5=0.996 axis_med=0.15 R_n=0.998 peak_k=4 coverage=0.983 eff_modes=0.956 noise=0.16 R_1..16=[0.14 0.15 0.14 1.00 0.14 0.15 0.14 1.00 0.14 0.16 0.14 0.99 0.15 0.16 0.14 0.99] t=13s
+NGON shape=pyr5 n=5 split=in images=100 S=32 ne_med=0.23 ne_img_med=0.23 acc5=0.989 axis_med=0.14 R_n=0.994 peak_k=5 coverage=0.902 eff_modes=0.934 noise=0.16 R_1..16=[0.17 0.15 0.15 0.17 0.99 0.17 0.15 0.15 0.17 0.99 0.17 0.15 0.15 0.17 0.98 0.17] t=19s
+NGON shape=pyr6 n=6 split=in images=100 S=32 ne_med=0.22 ne_img_med=0.23 acc5=0.983 axis_med=0.15 R_n=0.991 peak_k=6 coverage=0.910 eff_modes=0.918 noise=0.16 R_1..16=[0.16 0.17 0.14 0.16 0.16 0.99 0.16 0.16 0.14 0.16 0.16 0.98 0.16 0.17 0.14 0.16] t=25s
+NGON shape=pyr7 n=7 split=interp images=100 S=32 ne_med=0.32 ne_img_med=0.32 acc5=0.983 axis_med=0.20 R_n=0.987 peak_k=7 coverage=0.876 eff_modes=0.916 noise=0.16 R_1..16=[0.15 0.16 0.14 0.15 0.17 0.15 0.99 0.14 0.16 0.14 0.15 0.17 0.15 0.97 0.15 0.16] t=32s
+NGON shape=pyr8 n=8 split=in images=100 S=32 ne_med=0.31 ne_img_med=0.31 acc5=0.972 axis_med=0.17 R_n=0.975 peak_k=8 coverage=0.927 eff_modes=0.895 noise=0.16 R_1..16=[0.15 0.16 0.16 0.13 0.16 0.17 0.15 0.97 0.15 0.16 0.16 0.14 0.17 0.17 0.14 0.94] t=38s
+NGON shape=pyr9 n=9 split=extrap images=100 S=32 ne_med=0.67 ne_img_med=0.69 acc5=0.904 axis_med=0.29 R_n=0.890 peak_k=9 coverage=0.879 eff_modes=0.871 noise=0.16 R_1..16=[0.17 0.15 0.15 0.17 0.17 0.15 0.15 0.15 0.89 0.16 0.14 0.15 0.16 0.17 0.15 0.16] t=44s
+NGON shape=pyr10 n=10 split=extrap images=100 S=32 ne_med=2.50 ne_img_med=2.47 acc5=0.691 axis_med=0.52 R_n=0.615 peak_k=10 coverage=0.843 eff_modes=0.848 noise=0.16 R_1..16=[0.15 0.17 0.16 0.17 0.15 0.18 0.16 0.16 0.15 0.62 0.15 0.17 0.16 0.16 0.18 0.18] t=50s
+NGON shape=pyr11 n=11 split=extrap images=100 S=32 ne_med=5.09 ne_img_med=5.15 acc5=0.491 axis_med=0.56 R_n=0.335 peak_k=11 coverage=0.775 eff_modes=0.818 noise=0.16 R_1..16=[0.16 0.17 0.16 0.21 0.18 0.21 0.17 0.20 0.17 0.17 0.34 0.16 0.17 0.16 0.18 0.18] t=56s
+NGON shape=pyr12 n=12 split=extrap images=100 S=32 ne_med=6.74 ne_img_med=6.71 acc5=0.374 axis_med=0.48 R_n=0.170 peak_k=4 coverage=0.690 eff_modes=0.756 noise=0.16 R_1..16=[0.16 0.15 0.16 0.36 0.21 0.19 0.19 0.23 0.17 0.16 0.18 0.17 0.18 0.18 0.17 0.18] t=63s
+NGON shape=pyr13 n=13 split=extrap images=100 S=32 ne_med=6.90 ne_img_med=6.92 acc5=0.362 axis_med=0.42 R_n=0.179 peak_k=4 coverage=0.582 eff_modes=0.644 noise=0.16 R_1..16=[0.17 0.16 0.17 0.43 0.34 0.22 0.21 0.24 0.25 0.21 0.21 0.19 0.18 0.21 0.20 0.19] t=69s
+NGON_DONE shapes=11 samples=32 kind=flow wall=69s -> /kaggle/working/ngon_ood_dit_e12_s0.ngon.npz
+Final evaluation with 8 samples per image: median rotation error 0.4325065016746521, acc@15 0.9890909090909091, acc@30 1.0
+Class-averaged (macro): mean of per-class medians 2.2256460081447256, acc@15 0.989090909090909, acc@30 1.0
+        pyr3     0.21    1.000    1.000
+        pyr4     0.21    0.990    1.000
+        pyr5     0.22    1.000    1.000
+        pyr6     0.20    0.990    1.000
+        pyr7     0.28    1.000    1.000
+        pyr8     0.27    1.000    1.000
+        pyr9     0.57    1.000    1.000
+       pyr10     2.87    0.940    1.000
+       pyr11     4.53    0.960    1.000
+       pyr12     7.54    1.000    1.000
+       pyr13     7.59    1.000    1.000
+==== DONE ngon_ood_dit_e12_s0 rc=0 wall=30.9 min
+ngon_ood_wd8_e12_s0 Class-averaged (macro): mean of per-class medians 6.159320040182634, acc@15 0.8818181818181817, acc@30 1.0
+ngon_ood_dit_e12_s0 Class-averaged (macro): mean of per-class medians 2.2256460081447256, acc@15 0.989090909090909, acc@30 1.0
