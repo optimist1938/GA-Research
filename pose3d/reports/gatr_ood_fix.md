@@ -35,6 +35,9 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
   declared (6.1).
 * 22:58 UTC: lean plan approved and launched: F1 (OOD-L final, GATr-cos + frame_both) and H1 (high-irreps bottom view,
   GATr-cos + frame_both). Branch `origin/high-irreps-benchmark` merged for H1's recipe and evaluation.
+* 23:40 UTC: **F1 done (6.2): the fixed GATr-cos transfers at least as well as DiT-geobias on OOD-L** (mean A_9..11
+  0.67 vs 0.60; medoid better at 10..13, worse at 7 and 9); falsifier not triggered. H1 at epoch 7 of 10: validation
+  still 12.5-12.8 deg (plateau).
 
   Meaning of `frame_both`: the bivector part of pose channel i holds dual(R e_i), which for a rotation frame equals the
   oriented plane of the other two axes (R e2 ^ R e3, R e3 ^ R e1, R e1 ^ R e2): the plane one turns in when spinning
@@ -257,6 +260,39 @@ vs 0.51). The remaining objection, that DiT never ran with `frame_both` on 9..13
 | H1 | `avgurpetrovich/gatr-ood-hirr-cosboth` | high-irreps bottom view, the benchmark's `gatr_cos` recipe + `frame_both`, its own evaluation (`scripts/hirr_eval.py`), code `3f54266` (this branch with `origin/high-irreps-benchmark` merged) | ~00:00 UTC |
 
 H1 involves no tuning on the high-irreps data: the configuration was frozen on OOD-L dev orders.
+
+### 6.2 F1 result: OOD-L, original split (`grig0ryz/gatr-ood-final-cosboth`, seed 0)
+
+Medoid median error (deg; 200 test views per shape). DiT-geobias, Wigner-D and the GATr-cos baseline are the runs of
+`ood_l_benchmark.md` (same recipe, data and seed). Ring guess = 90/n.
+
+| | pyr3 | pyr4 | pyr5 | pyr6 | **pyr7** | pyr8 | **pyr9** | **pyr10** | **pyr11** | **pyr12** | **pyr13** |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| split | in | in | in | in | interp (dev-selected) | in | extrap | extrap | extrap | extrap | extrap |
+| ring guess 90/n | 30.0 | 22.5 | 18.0 | 15.0 | 12.9 | 11.3 | 10.0 | 9.0 | 8.2 | 7.5 | 6.9 |
+| **GATr-cos + frame_both (F1)** | 0.26 | 0.41 | 0.32 | 0.39 | 0.57 | 0.48 | 0.85 | **1.98** | **2.86** | **5.78** | **4.56** |
+| GATr-cos baseline (4.3) | 0.33 | 0.45 | 0.48 | 0.34 | 5.32 | 0.47 | 8.25 | 13.16 | 9.34 | 6.61 | 7.14 |
+| DiT-geobias, 1.16 M (4.2) | 0.21 | 0.21 | 0.22 | 0.20 | **0.28** | 0.27 | **0.57** | 2.87 | 4.53 | 7.54 | 7.59 |
+| DiT-geobias small, 0.097 M (4.6) | | | | | 0.61 | | 1.35 | 2.80 | 5.64 | 6.75 | 6.19 |
+| Wigner-D L = 8, 12 ep (4.1) | 0.84 | 1.18 | 1.33 | 1.33 | 22.28 | 4.31 | 7.79 | 8.04 | 5.26 | 9.30 | 6.09 |
+
+Phase-aligned n-fold strength A_n (samples) / share of images whose dominant order is n:
+
+| | pyr7 | pyr9 | pyr10 | pyr11 | pyr12 | pyr13 |
+|---|---|---|---|---|---|---|
+| **GATr-cos + frame_both (F1)** | 0.92 / 0.98 | 0.82 / 1.00 | **0.73** / 1.00 | **0.47** / 0.92 | **0.29** / 0.55 | **0.18** / 0.22 |
+| GATr-cos baseline | 0.51 / 0.82 | 0.27 / 1.00 | -0.43 / 0.86 | -0.12 / 0.06 | 0.00 / 0.01 | 0.00 / 0.00 |
+| DiT-geobias | **0.99** / 0.95 | **0.89** / 1.00 | 0.61 / 0.99 | 0.30 / 0.47 | 0.08 / 0.05 | 0.01 / 0.01 |
+| DiT-geobias small | 0.88 / 0.82 | 0.69 / 1.00 | 0.57 / 1.00 | 0.33 / 0.64 | 0.15 / 0.12 | 0.05 / 0.07 |
+
+**Pre-declared test (6.1):** mean A over 9, 10, 11: F1 0.67 vs DiT-geobias 0.60 (small DiT 0.53), so not lower;
+medoid on 9..13: F1 better at 4 of 5 orders (10, 11, 12, 13), worse at 9 (0.85 vs 0.57); in-distribution medoid
+0.26-0.48 deg (<= 0.6). **The falsifier is not triggered.** The margin on mean A (+0.07) is inside the declared noise
+band (0.05-0.1), so the supported claim is "at least as well as DiT-geobias", not "better". DiT stays ahead on 7
+and 9 and in distribution (0.2 vs 0.3-0.4 deg); F1 is ahead from 10 on and keeps a 12-fold / 13-fold component where
+every earlier model is at the ring guess (A_12 0.29, A_13 0.18). Learned temperatures 99-117 (start 120). Still
+required before claiming the fix: the SYMSOL I 10% regression check. One seed.
+
 
 ## 7. Independent fairness audit
 
