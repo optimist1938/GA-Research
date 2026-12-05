@@ -153,7 +153,7 @@ Each attaches `ga-research-offline-deps`, the account's `ga-research-offline-dep
 | `syfry5suvzovvakmuj/eqb-b-wignerd` | Wigner-D (1); Wigner-D full-roll reference (0) | seed check; reference | done, 16.3 + 16.0 min |
 | `grig0ryz/eqb-b-wignerd` | the same two runs | repush duplicate | done |
 | `samson12345423/eqb-b-dit-geobias` | DiT-geobias (1); DiT-geobias full-roll reference (0) | seed check; reference | done, 27.2 + 26.6 min |
-| `samson12345423/eqb-b-gatr-cos` | GATr-cos (1); GATr-cos full-roll reference (0) | seed check; reference | done, 38.2 + ~39 min |
+| `samson12345423/eqb-b-gatr-cos` | GATr-cos (1); GATr-cos full-roll reference (0) | seed check; reference | done, 38.2 + 32.5 min |
 | `avgurpetrovich/eqb-gatr-cos120` | GATr-cos (0), inverse temperature start 120 / cap 1000 | temperature ablation | done, 38.6 min |
 
 The full-roll references use θ = 180° and `--symsol_train_views 7600`, run name `eqb_<model>_polar_t180_e40_s0_ref7600`.
