@@ -31,8 +31,8 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
 * 21:59 UTC: batch 2 launched: `grig0ryz/gatr-ood-dev-cosboth` (G1), `grig0ryz/gatr-ood-dev-cosbothnorm` (G2),
   `avgurpetrovich/gatr-ood-hirrb-cospolar` (G4), `avgurpetrovich/gatr-ood-dev-ditboth` (G5). ETA ~22:20-22:32.
 * 22:33 UTC: batch 2 done (section 5). **G1 (`frame_both`) transfers: A_7 0.91, A_8 0.82 (DiT-geobias 0.85-0.86 /
-  0.51-0.57)**; selected by the dev rule. G4 (`frame_polar`, 10 orders at once) still stalls. Next: Fable
-  interpretation and the final-run plan.
+  0.51-0.57)**; selected by the dev rule. G4 (`frame_polar`, 10 orders at once) still stalls. Final-run plan
+  declared (6.1), awaiting approval.
 
   Meaning of `frame_both`: the bivector part of pose channel i holds dual(R e_i), which for a rotation frame equals the
   oriented plane of the other two axes (R e2 ^ R e3, R e3 ^ R e1, R e1 ^ R e2): the plane one turns in when spinning
@@ -209,7 +209,39 @@ mirror law of 4.1 predicts; it cannot follow a change of body-frame convention.
 
 ## 6. Final comparison
 
-(not started)
+### 6.1 Plan, declared before launch (Fable, after batch 2)
+
+**Selected GATr configuration (frozen):** `cos` + `--pin_pose_encoding frame_both` (G1). It won the dev rule
+(mean(A_7, A_8) = 0.87 vs D1 0.57, G2 0.59; in-distribution medoid 0.38-0.48 deg; field equivariance error 6.4e-5).
+`frame_both` was proposed after the D0/D1 dev numbers; this is within the protocol because selection used only dev
+orders 7 and 8 with training on 3..6, and no pyr3..6 dev run ever evaluated 9..13. G4 trained and evaluated on 9..13
+in distribution, with the non-selected `frame_polar`, and was not used for selection; the same applies to U1 below.
+
+**Final runs** (original split: train pyr3,4,5,6,8, 10,000 views, 12 epochs, seed 0, test pyr3..13; snapshot
+`30b3a64c55`):
+
+| # | run | ETA |
+|---|---|---|
+| F1 | GATr-cos + `frame_both` | ~38 min |
+| F2 | DiT-geobias + `frame_both` (the encoding is readable by DiT, so it gets it too), then Wigner-D L = 8 | ~33 + 9 min |
+| F3 | DiT-geobias with the default `frame` encoding (GATr is compared with the best DiT of F2, F3 and the earlier report) | ~33 min |
+| U1 | unified bottom view pyr4..13, GATr-cos + `frame_both`, 4,000 views, 10 epochs (the in-distribution stall test, G4's twin) | ~29 min |
+
+The GATr-cos baseline numbers are reused from `ood_l_benchmark.md` 4.3.
+
+**Headline metrics (declared now):** A_n and medoid error on 9..13, and the mean of A_9, A_10, A_11 (the orders DiT
+resolves). Order 7 is reported as dev-selected.
+
+**Falsifier:** the claim "GATr-cos + frame_both transfers at least as well as DiT-geobias" fails if its mean A over
+9, 10, 11 is below the best DiT run's by more than seed and 100-image noise (~0.05-0.1), or it loses on medoid at a
+majority of 9..13, or it wins only while failing the in-distribution limit (medoid > 0.6 deg) or the SYMSOL check.
+
+**Still required before claiming a fix:** the SYMSOL I 10% regression run of the frozen config (champion recipe of
+`USAGE.md` + `frame_both`; reference 3.08 deg overall, kernel `arynabiaroza/symsol-gatr-spherecloud-cosdir-h8`; pass:
+<= ~3.5 deg with no polyhedron collapsing). Estimated 1.5-2.5 h on one RTX; temperature flags and dataset location to
+be checked first; separate approval. Optional robustness replicate: seed 1 of F1 and F2.
+
+**Capacity caveat:** DiT-geobias has 1.16 M field parameters, GATr-cos 0.10 M.
 
 ## 7. Independent fairness audit
 
