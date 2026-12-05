@@ -436,6 +436,7 @@ class GATrCloudField(_Compilable):
                  pose_lmax: int = 0, spherical_lmax: int = 0, spherical_vectors: int = 4,
                  spherical_attn_lmax: int = 0, spherical_attn_equivariant: bool = True,
                  harmonic_attn_lmax: int = 0, harmonic_attn_lmin: int = 2, attention: str = "dot",
+                 cos_scale: float = 30.0, cos_max: float = 100.0,
                  dense_linear: bool = False, compile: bool = False):
         super().__init__()
         GATr = _import_gatr()
@@ -461,7 +462,8 @@ class GATrCloudField(_Compilable):
             from pose3d.models.cos_attention import replace_attention
             if harmonic_attn_lmax:
                 raise ValueError("cosine attention and harmonics-aware attention replace the same layer; pick one")
-            self.angular_attention = replace_attention(self.net, mode=attention, scale=30.0, fused=True)
+            self.angular_attention = replace_attention(self.net, mode=attention, scale=cos_scale, max_scale=cos_max,
+                                                        fused=True)   # FlowConfig.gatr_cos_scale / gatr_cos_max
             assert len(self.angular_attention) == num_blocks
         self.register_buffer("_pga_index", torch.tensor(_PGA_INDEX), persistent=False)
         self.register_buffer("_rot_index", torch.tensor(_ROTATION_BIVECTOR), persistent=False)

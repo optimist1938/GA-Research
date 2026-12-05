@@ -444,6 +444,13 @@ class FlowConfig:
     cond_tokens: Literal["pooled", "so2", "dircloud", "spherecloud", "sphere", "points", "pointsphere",
                          "pointcloud", "pointgatrsphere", "spheregatr"] = "pooled"   # sphere: so3fourier / rotorcorr
     dircloud_scalars: int = 64
+    # With cond_tokens=spherecloud: HEALPix nside of the hemisphere the tokens sit on. 4: 88 points, at most 16 per
+    # ring around the optical axis (azimuthal frequencies below 8); 8: 368 points, up to 32 per ring.
+    dircloud_nside: int = 4
+    # With cond_tokens=spherecloud and a ResNet: side of the feature map the tokens are lifted from. 7: the ResNet's
+    # own map at 224 px. 14: its last stage runs at stride 1 with dilation 2 (models/encoders.dilate_last_stage; the
+    # pretrained weights are kept), so the map is 14x14 and the lift's Gaussian is narrowed in proportion.
+    dircloud_grid: int = 7
     # With cond_tokens=dircloud: also feed a constant image-up token (-e2). Breaks P1's exact 90 deg turn
     # symmetry, keeps the flip, and lets the head read in-plane orientation from the ResNet's channels
     # (models/dircloud_head.py; reports/symsol_p1_stall.md).
@@ -482,6 +489,12 @@ class FlowConfig:
     #             inverse temperature per head and block (starts at 30). The champion SYMSOL I model uses it.
     #   "cosmv"   the same with the cosine over all invariant multivector blades (his first variant; weaker).
     gatr_attention: Literal["dot", "cosdir", "cosmv"] = "dot"
+    # With gatr_attention cosdir / cosmv: the start value of the inverse temperature s_h (every head and block) and the
+    # cap it is clamped to. 30 / 100 are the SYMSOL I champion's values; the SYMSOL-CHILE bottom-view runs used 120 / 1000
+    # (the 7- and 10-gon) and 200 / 1000 (the 13-gon), set there by the environment variables POSE3D_SYMSOL_COS_SCALE /
+    # POSE3D_SYMSOL_COS_MAX. s_h stays learnable either way.
+    gatr_cos_scale: float = 30.0
+    gatr_cos_max: float = 100.0
     # Harmonics-aware attention (models/harmonic_attention.py): L > 0 adds to every attention logit
     # sum_c sum_{l=lmin..L} w_hcl <Y_l(u(q_c)), Y_l(u(k_c))> (= P_l of the cosine between the query's and key's vector
     # directions; w_hcl > 0 learnable, start at 1); lmin 1 adds cos(theta) itself. Needs gatr_attention "dot".
