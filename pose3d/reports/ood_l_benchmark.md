@@ -85,9 +85,9 @@ level-5 SO(3) grid):
 | timing pilot (T4) | `valeriykryuchin/ngon-ood-pilot-t4` (account10) | all three | 500 | 1 | 0 | same |
 | main | `ainursarimov/ngon-ood-cos-s0` (account14, version 3) | GATr-cos | 10,000 | 12 | 0 | done 17:45 UTC, 38 min |
 | main | `arynabiaroza/ngon-ood-dit-s0` (account11, version 2), runs in order | Wigner-D L=8, then DiT-geobias | 10,000 | 12 | 0 | done 17:31 UTC (9 + 33 min) |
-| control | `ainursarimov/ngon-ood-wd-ctrl` (account14) | Wigner-D L=8 and L=16, 40 epochs each | 10,000 | 40 | 0 | queued 17:45, running by 18:30 UTC |
-| control | `arynabiaroza/ngon-ood-cos-wide` (account11) | GATr-cos, 16 mv / 128 s channels | 10,000 | 12 | 0 | queued 17:59, running by 18:35 UTC |
-| control | `ainursarimov/ngon-ood-dit-small` (account14) | DiT-geobias, dim 21, 8 heads | 10,000 | 12 | 0 | queued 18:05, running by 18:40 UTC |
+| control | `ainursarimov/ngon-ood-wd-ctrl` (account14) | Wigner-D L=8 and L=16, 40 epochs each | 10,000 | 40 | 0 | done 19:35 UTC (27 + 48 min) |
+| control | `arynabiaroza/ngon-ood-cos-wide` (account11) | GATr-cos, 16 mv / 128 s channels | 10,000 | 12 | 0 | done ~19:48 UTC (72.6 min) |
+| control | `ainursarimov/ngon-ood-dit-small` (account14) | DiT-geobias, dim 21, 8 heads | 10,000 | 12 | 0 | done 19:13 UTC (36 min) |
 
 One seed per model (the user's choice for now).
 
@@ -224,43 +224,82 @@ are the meaningful Wigner-D numbers.)
   8-fold answer is worse than guessing. So DORE's band rule is a sufficient reason for failure, not the only one:
   a spectral density head trained on n <= 8 maps an unseen order to the nearest trained one whatever its L.
 
-### 4.6 Capacity-swapped flows (`ngon-ood-cos-wide`, `ngon-ood-dit-small`)
+### 4.6 Capacity-swapped flows (`arynabiaroza/ngon-ood-cos-wide`, `ainursarimov/ngon-ood-dit-small`)
 
-*(pending: GATr-cos with the Pascal widths, 16 multivector / 128 scalar channels; DiT-geobias at dim 21, 8 heads, about
-GATr's parameter count)*
+Does DiT-geobias beat GATr-cos only because its vector field is 12 x larger? Two runs swap the sizes: GATr-cos widened
+to 16 multivector / 128 scalar channels (0.89 M field parameters, 77 % of DiT's 1.16 M; 12 epochs, 663 s first epoch
+then ~310 s, 72.6 min wall) and DiT-geobias shrunk to dim 21 with 8 heads (0.097 M, GATr's 0.096 M; ~170 s/epoch,
+36 min wall). Parameter counts are of the vector-field module alone, built locally with these flags; everything else
+(encoder, tokens, s = 30, temperature start 120 / cap 1000, optimiser, data) as in 4.2 / 4.3.
 
-## 5. Comparison with DORE and conclusions (seed 0; corrections pending, section 4.5-4.6)
+| run | field params | metric | pyr7 | pyr9 | pyr10 | pyr11 | pyr12 | pyr13 |
+|---|---|---|---|---|---|---|---|---|
+| ring guess 90/n | | medoid | 12.9 | 10.0 | 9.0 | 8.2 | 7.5 | 6.9 |
+| GATr-cos (4.3) | 0.096 M | medoid | 5.32 | 8.25 | 13.2 | 9.34 | 6.61 | 7.14 |
+| GATr-cos wide | 0.89 M | medoid | 2.71 | 6.21 | 10.4 | 9.37 | 5.68 | 5.79 |
+| DiT-geobias (4.2) | 1.16 M | medoid | 0.28 | 0.57 | 2.87 | 4.53 | 7.54 | 7.59 |
+| DiT-geobias small | 0.097 M | medoid | 0.61 | 1.35 | 2.80 | 5.64 | 6.75 | 6.19 |
+| GATr-cos (4.3) | | A_n / dom_n | 0.51 / 0.82 | 0.27 / 1.00 | -0.43 / 0.86 | -0.12 / 0.06 | 0.00 / 0.01 | 0.00 / 0.00 |
+| GATr-cos wide | | A_n / dom_n | 0.78 / 0.99 | 0.15 / 0.21 | -0.14 / 0.36 | 0.00 / 0.00 | 0.06 / 0.01 | 0.03 / 0.00 |
+| DiT-geobias (4.2) | | A_n / dom_n | 0.99 / 0.95 | 0.89 / 1.00 | 0.61 / 0.99 | 0.30 / 0.47 | 0.08 / 0.05 | 0.01 / 0.01 |
+| DiT-geobias small | | A_n / dom_n | 0.88 / 0.82 | 0.69 / 1.00 | 0.57 / 1.00 | 0.33 / 0.64 | 0.15 / 0.12 | 0.05 / 0.07 |
+
+(A_n = phase-aligned n-fold strength of the samples, 1 = every sample on a true equivalent, 0 = no alignment;
+dom_n = share of test images whose strongest twist order is n; see 4.4.) In distribution both swapped runs match their
+originals (medoid 0.26-0.38 deg on pyr3..8).
+
+* **Capacity is not DiT's advantage.** At GATr's size DiT-geobias still recovers the order of 9- and 10-gons in every
+  image and their turn half of the way (A_9 0.69, A_10 0.57), close to the large DiT; it is a little worse at 9
+  (1.35 vs 0.57 deg) and the same at 10-11.
+* **Capacity does not make GATr-cos extrapolate.** Nine times wider, GATr-cos interpolates the 7-gon better
+  (A_7 0.51 -> 0.78, 7-fold in 99 % of images) but extrapolates *less*: the small model knew the order of 9- and
+  10-gons (dom_n 1.00 / 0.86), the wide one answers 8-fold for half the 9- and 10-gons and for 76-86 % of the
+  11..13-gons. Its medoid errors on 9..13 stay at the ring guess. Its attention temperatures again stay near the
+  start (block medians 100-122, from 120), as in 4.3.
+* Per-epoch validation of the wide run (12 epochs; median rotation error over all training shapes, deg): 11.3
+  (epoch 1), 11.8 (3), 3.0 (6), 2.8 (9), 1.9 (12); train loss 3.07 -> 1.81. It was still improving, so a longer run
+  might move the in-distribution numbers. The n-gon metrics are computed only after the last epoch, so whether
+  extrapolation would appear with longer training is not measured here.
+
+## 5. Comparison with DORE and conclusions (seed 0)
 
 **Ranking on unseen orders, by aligned error (medoid, deg; lower is better; ring guess = 90/n):**
 
-| unseen n | ring guess | Wigner-D L = 8 (DORE-style) | GATr-cos | DiT-geobias |
-|---|---|---|---|---|
-| 7 (interp) | 12.9 | 22.3 (6-fold answer) | 5.3 (half aligned) | **0.28** |
-| 9 | 10.0 | 7.8 (flat ring) | 8.3 (9-fold, wrong turn) | **0.57** |
-| 10 | 9.0 | 8.0 (flat ring) | 13.2 (10-fold, half a period off) | **2.87** |
-| 11 | 8.2 | 5.3 (flat ring) | 9.3 (8-fold answer) | **4.53** |
-| 12 | 7.5 | 9.3 (flat ring) | 6.6 (8-fold answer) | 7.5 (4-fold answer) |
-| 13 | 6.9 | 6.1 (flat ring) | 7.1 (8-fold answer) | 7.6 (4-fold answer) |
+| unseen n | ring guess | Wigner-D L = 8 (DORE-style) | Wigner-D L = 8, 40 ep | Wigner-D L = 16, 40 ep | GATr-cos | GATr-cos wide | DiT-geobias | DiT-geobias small |
+|---|---|---|---|---|---|---|---|---|
+| 7 (interp) | 12.9 | 22.3 (6-fold answer) | 8.0 | 5.3 | 5.3 (half aligned) | 2.7 | **0.28** | 0.61 |
+| 9 | 10.0 | 7.8 (flat ring) | 6.8 (8-fold ring) | 10.6 (8-fold ring) | 8.3 (9-fold, wrong turn) | 6.2 (8/9-fold mix) | **0.57** | 1.35 |
+| 10 | 9.0 | 8.0 (flat ring) | 3.7 (8-fold ring) | 13.9 (8-fold ring) | 13.2 (10-fold, half a period off) | 10.4 | 2.87 | **2.80** |
+| 11 | 8.2 | 5.3 (flat ring) | 8.6 | 4.7 | 9.3 (8-fold answer) | 9.4 (8-fold) | **4.53** | 5.64 |
+| 12 | 7.5 | 9.3 (flat ring) | 10.1 | 9.9 | 6.6 (8-fold answer) | 5.7 (8-fold) | 7.5 (4-fold answer) | 6.75 |
+| 13 | 6.9 | 6.1 (flat ring) | 9.9 | 7.2 | 7.1 (8-fold answer) | 5.8 (8-fold) | 7.6 (4-fold answer) | 6.19 |
 
-The order that comes out is **DiT-geobias > GATr-cos ~ Wigner-D**, not the hoped-for GATr >= DiT > Wigner-D.
+At 12-13 every model is at the ring guess (5.7-10.1); the differences there are noise around a guessed turn.
+
+The order that comes out is **DiT-geobias > GATr-cos ~ Wigner-D**, not the hoped-for GATr >= DiT > Wigner-D, and it
+survives the controls: compute-matched and band-widened Wigner-D (4.5) and size-swapped flows (4.6).
 
 * **DORE's limitation is real and visible.** A spectral head with the band set from the training symmetries (L = 8)
-  outputs a flat ring for every test order above the band (9..13): its turn is a guess, exactly Prop. 1 of DORE. Inside
+  outputs a flat ring for every test order above the band (9..13): its turn is a guess, exactly Prop. 1 of DORE.
+  Widening the band does not rescue it: at L = 16 the head emits an 8-fold ring for every unseen order (4.5), so for a
+  spectral density head the band rule is one cause, and never having been asked for degrees above 8 is another. Inside
   the band it still fails on the unseen 7-gon by answering the nearest training order (6). A band-free flow can do
   better: DiT-geobias recovers order *and* turn of unseen 7-, 9- and 10-gons (A_n 0.99 / 0.89 / 0.61) and half of the
   11-gons, i.e. up to ~1.4 x the largest training order, beyond any band DORE's rule would pick from these training shapes.
 * **The advantage is not specific to the equivariant GATr field here.** GATr-cos learns the *order* of unseen 9- and
   10-gons (n-fold structure in 100 % / 86 % of images) but not where the vertices are, and falls back to the largest
   training order (8) beyond that; its attention temperatures did not rise during training (median ~111 from 120), so
-  training on n <= 8 does not by itself sharpen it toward l = 13.
+  training on n <= 8 does not by itself sharpen it toward l = 13. Nine times the width (0.89 M) helps interpolation
+  (7-gon) but not extrapolation, which gets slightly worse (4.6).
 * **Why an equivariant field is not guaranteed to transfer here** (the theory of the earlier sessions): an n-fold output
   for an unseen n is guaranteed only if the symmetry acts on the input and the whole pipeline commutes with it. In the
   bottom view the n-fold symmetry is an image roll, and the ResNet -> HEALPix front end is not roll-equivariant, so any
   transfer, GATr's or DiT's, is learned rather than built in.
-* **Caveats.** One seed per model. GATr-cos's vector field is 12 x smaller than DiT-geobias's (0.10 M vs 1.16 M
-  parameters) and learned more slowly (40 deg vs 1.7 deg after epoch 1); the capacity-swapped runs of 4.6 test whether
-  this explains the gap. Wigner-D trained 7 min vs 33 / 38 min for the flows; 4.5 has the compute-matched and L = 16
-  controls. DiT-geobias ran at the default s = 30 (an earlier draft said 120; the logged config of both DiT kernels shows
+* **Caveats.** One seed per model (the user's choice for now), so differences of a few tenths of a degree, and
+  anything at 12-13, are not resolved. Field size does not explain the DiT / GATr gap: DiT at GATr's size still
+  extrapolates, GATr at ~DiT's size does not (4.6). Wigner-D at 40 epochs (27-48 min, more than the flows' 33-73 min
+  only for L = 16) behaves as at 12 (4.5). All models see the same 12 epochs (Wigner-D controls: 40); none was tuned
+  for extrapolation. DiT-geobias ran at the default s = 30 (an earlier draft said 120; the logged config of both DiT kernels shows
   `dit_geobias_scale=30.0`). The heuristic soft scale sqrt(2 s) ~ 8 of one bias term sits at the edge of the training
   orders, yet DiT resolves order 9 in phase (A_9 = 0.89): stacked layers and the learned logits are not limited by it.
 

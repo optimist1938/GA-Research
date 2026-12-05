@@ -1,0 +1,45 @@
+==== RUN ngon_ood_coswide_e12_s0 (watchdog 100 min)
+Trainable params: 24,533,342
+ngon_ood_coswide_e12_s0 epoch_time 663.2698123455048
+ngon_ood_coswide_e12_s0 epoch_time 307.46197485923767
+ngon_ood_coswide_e12_s0 epoch_time 316.10893511772156
+ngon_ood_coswide_e12_s0 epoch_time 307.65678358078003
+ngon_ood_coswide_e12_s0 epoch_time 307.68681836128235
+ngon_ood_coswide_e12_s0 epoch_time 316.0402126312256
+ngon_ood_coswide_e12_s0 epoch_time 307.74093794822693
+ngon_ood_coswide_e12_s0 epoch_time 307.6728596687317
+ngon_ood_coswide_e12_s0 epoch_time 316.09336280822754
+ngon_ood_coswide_e12_s0 epoch_time 307.70622992515564
+ngon_ood_coswide_e12_s0 epoch_time 307.8053500652313
+ngon_ood_coswide_e12_s0 epoch_time 315.261253118515
+NGON_CHECKPOINT /kaggle/working/ngon_ood_coswide_e12_s0.final.pth
+NGON_TEMPERATURE vector_field.net.blocks.0.attention.attention 112.5 115.7 119.8 113.9 117.0 116.5 118.4 114.7
+NGON_TEMPERATURE vector_field.net.blocks.1.attention.attention 116.4 117.1 112.4 121.8 111.4 115.8 109.8 115.6
+NGON_TEMPERATURE vector_field.net.blocks.2.attention.attention 105.0 101.6 114.1 106.2 108.1 107.8 104.6 110.6
+NGON_TEMPERATURE vector_field.net.blocks.3.attention.attention 109.6 100.5 109.7 107.0 107.5 103.2 105.5 109.3
+NGON shape=pyr3 n=3 split=in images=100 S=32 ne_med=0.41 ne_img_med=0.40 acc5=0.989 axis_med=0.25 R_n=0.997 peak_k=3 coverage=0.980 eff_modes=0.966 noise=0.16 R_1..16=[0.16 0.16 1.00 0.16 0.16 0.99 0.16 0.17 0.99 0.16 0.17 0.98 0.16 0.17 0.97 0.16] t=60s
+NGON shape=pyr4 n=4 split=in images=100 S=32 ne_med=0.41 ne_img_med=0.41 acc5=0.991 axis_med=0.22 R_n=0.995 peak_k=4 coverage=0.983 eff_modes=0.955 noise=0.16 R_1..16=[0.14 0.16 0.14 1.00 0.14 0.16 0.14 0.99 0.14 0.16 0.14 0.98 0.14 0.16 0.14 0.97] t=75s
+NGON shape=pyr5 n=5 split=in images=100 S=32 ne_med=0.37 ne_img_med=0.37 acc5=0.988 axis_med=0.20 R_n=0.992 peak_k=5 coverage=0.908 eff_modes=0.936 noise=0.16 R_1..16=[0.17 0.15 0.15 0.17 0.99 0.17 0.16 0.15 0.16 0.98 0.17 0.16 0.16 0.16 0.97 0.17] t=90s
+NGON shape=pyr6 n=6 split=in images=100 S=32 ne_med=0.35 ne_img_med=0.35 acc5=0.986 axis_med=0.20 R_n=0.990 peak_k=6 coverage=0.910 eff_modes=0.919 noise=0.16 R_1..16=[0.16 0.16 0.14 0.16 0.16 0.99 0.15 0.16 0.14 0.16 0.16 0.98 0.15 0.16 0.14 0.16] t=105s
+NGON shape=pyr7 n=7 split=interp images=100 S=32 ne_med=2.91 ne_img_med=2.99 acc5=0.719 axis_med=0.44 R_n=0.807 peak_k=7 coverage=0.876 eff_modes=0.913 noise=0.16 R_1..16=[0.15 0.16 0.13 0.15 0.17 0.18 0.81 0.18 0.16 0.15 0.14 0.20 0.18 0.62 0.22 0.16] t=120s
+NGON shape=pyr8 n=8 split=in images=100 S=32 ne_med=0.39 ne_img_med=0.39 acc5=0.967 axis_med=0.21 R_n=0.964 peak_k=8 coverage=0.929 eff_modes=0.894 noise=0.16 R_1..16=[0.14 0.16 0.16 0.14 0.16 0.16 0.15 0.96 0.14 0.16 0.16 0.14 0.16 0.16 0.15 0.95] t=135s
+NGON shape=pyr9 n=9 split=extrap images=100 S=32 ne_med=7.99 ne_img_med=8.25 acc5=0.325 axis_med=0.98 R_n=0.273 peak_k=8 coverage=0.863 eff_modes=0.861 noise=0.16 R_1..16=[0.17 0.15 0.16 0.18 0.18 0.21 0.16 0.30 0.27 0.23 0.17 0.16 0.17 0.18 0.17 0.18] t=150s
+NGON shape=pyr10 n=10 split=extrap images=100 S=32 ne_med=10.44 ne_img_med=10.46 acc5=0.171 axis_med=0.53 R_n=0.521 peak_k=10 coverage=0.749 eff_modes=0.765 noise=0.16 R_1..16=[0.15 0.17 0.16 0.18 0.15 0.47 0.15 0.34 0.17 0.52 0.15 0.24 0.16 0.23 0.16 0.42] t=165s
+NGON shape=pyr11 n=11 split=extrap images=100 S=32 ne_med=8.26 ne_img_med=8.27 acc5=0.266 axis_med=0.76 R_n=0.167 peak_k=8 coverage=0.699 eff_modes=0.748 noise=0.16 R_1..16=[0.15 0.17 0.17 0.18 0.17 0.31 0.20 0.55 0.15 0.21 0.17 0.21 0.16 0.28 0.18 0.32] t=180s
+NGON shape=pyr12 n=12 split=extrap images=100 S=32 ne_med=6.94 ne_img_med=6.68 acc5=0.423 axis_med=0.48 R_n=0.200 peak_k=8 coverage=0.629 eff_modes=0.667 noise=0.16 R_1..16=[0.16 0.16 0.16 0.17 0.16 0.31 0.17 0.72 0.17 0.20 0.16 0.20 0.16 0.31 0.17 0.54] t=196s
+NGON shape=pyr13 n=13 split=extrap images=100 S=32 ne_med=6.76 ne_img_med=6.84 acc5=0.362 axis_med=0.54 R_n=0.158 peak_k=8 coverage=0.580 eff_modes=0.642 noise=0.16 R_1..16=[0.16 0.16 0.15 0.18 0.15 0.29 0.18 0.73 0.16 0.20 0.14 0.21 0.16 0.30 0.18 0.51] t=211s
+NGON_DONE shapes=11 samples=32 kind=flow wall=211s -> /kaggle/working/ngon_ood_coswide_e12_s0.ngon.npz
+        pyr3     0.36    1.000    1.000
+        pyr4     0.34    1.000    1.000
+        pyr5     0.37    1.000    1.000
+        pyr6     0.34    1.000    1.000
+        pyr7     2.71    0.990    1.000
+        pyr8     0.29    1.000    1.000
+        pyr9     6.21    0.830    1.000
+       pyr10    10.43    0.860    1.000
+       pyr11     9.37    0.960    1.000
+       pyr12     5.68    0.990    1.000
+       pyr13     5.79    1.000    1.000
+wandb:              epoch_time █▁▁▁▁▁▁▁▁▁▁▁
+wandb:              epoch_time 315.26125
+==== DONE ngon_ood_coswide_e12_s0 rc=0 wall=72.6 min
