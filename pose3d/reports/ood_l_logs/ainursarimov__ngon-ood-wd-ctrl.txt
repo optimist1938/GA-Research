@@ -1,0 +1,138 @@
+==== RUN ngon_ood_wd8_e40_s0 (watchdog 40 min)
+Trainable params: 24,899,432
+ngon_ood_wd8_e40_s0 epoch_time 98.64512467384338
+ngon_ood_wd8_e40_s0 epoch_time 37.7830171585083
+ngon_ood_wd8_e40_s0 epoch_time 36.294676303863525
+ngon_ood_wd8_e40_s0 epoch_time 37.48878264427185
+ngon_ood_wd8_e40_s0 epoch_time 36.98416495323181
+ngon_ood_wd8_e40_s0 epoch_time 37.81451368331909
+ngon_ood_wd8_e40_s0 epoch_time 38.26279020309448
+ngon_ood_wd8_e40_s0 epoch_time 38.362223386764526
+ngon_ood_wd8_e40_s0 epoch_time 39.080156564712524
+ngon_ood_wd8_e40_s0 epoch_time 39.203617334365845
+ngon_ood_wd8_e40_s0 epoch_time 37.622291564941406
+ngon_ood_wd8_e40_s0 epoch_time 38.080978870391846
+ngon_ood_wd8_e40_s0 epoch_time 37.44890093803406
+ngon_ood_wd8_e40_s0 epoch_time 37.862905979156494
+ngon_ood_wd8_e40_s0 epoch_time 38.405150175094604
+ngon_ood_wd8_e40_s0 epoch_time 38.144752740859985
+ngon_ood_wd8_e40_s0 epoch_time 38.159080266952515
+ngon_ood_wd8_e40_s0 epoch_time 38.27194094657898
+ngon_ood_wd8_e40_s0 epoch_time 37.72322940826416
+ngon_ood_wd8_e40_s0 epoch_time 38.73520517349243
+ngon_ood_wd8_e40_s0 epoch_time 37.78388214111328
+ngon_ood_wd8_e40_s0 epoch_time 37.94381380081177
+ngon_ood_wd8_e40_s0 epoch_time 38.41342735290527
+ngon_ood_wd8_e40_s0 epoch_time 38.39884352684021
+ngon_ood_wd8_e40_s0 epoch_time 37.51664662361145
+ngon_ood_wd8_e40_s0 epoch_time 37.99892592430115
+ngon_ood_wd8_e40_s0 epoch_time 38.19609546661377
+ngon_ood_wd8_e40_s0 epoch_time 36.86180019378662
+ngon_ood_wd8_e40_s0 epoch_time 37.06906175613403
+ngon_ood_wd8_e40_s0 epoch_time 38.246222496032715
+ngon_ood_wd8_e40_s0 epoch_time 38.21543645858765
+ngon_ood_wd8_e40_s0 epoch_time 39.0097119808197
+ngon_ood_wd8_e40_s0 epoch_time 38.77821969985962
+ngon_ood_wd8_e40_s0 epoch_time 38.773094177246094
+ngon_ood_wd8_e40_s0 epoch_time 38.354172706604004
+ngon_ood_wd8_e40_s0 epoch_time 38.72556805610657
+ngon_ood_wd8_e40_s0 epoch_time 37.67066478729248
+ngon_ood_wd8_e40_s0 epoch_time 36.029661655426025
+ngon_ood_wd8_e40_s0 epoch_time 37.545589447021484
+ngon_ood_wd8_e40_s0 epoch_time 39.39112210273743
+NGON_CHECKPOINT /kaggle/working/ngon_ood_wd8_e40_s0.final.pth
+NGON shape=pyr3 n=3 split=in images=100 S=32 ne_med=56.83 ne_img_med=56.48 acc5=0.006 axis_med=44.76 R_n=0.316 peak_k=6 coverage=0.983 eff_modes=0.970 noise=0.16 R_1..16=[0.15 0.16 0.32 0.15 0.14 0.33 0.15 0.16 0.16 0.15 0.15 0.19 0.16 0.16 0.15 0.16] ring_peak_k=3 ring_flatness=0.000 ring_F_1..=[0.02 0.01 0.76 0.01 0.01 0.45 0.01 0.00 0.07 0.00 0.00 0.01 0.00 0.00 0.03 0.00] t=1s
+NGON shape=pyr4 n=4 split=in images=100 S=32 ne_med=51.09 ne_img_med=51.12 acc5=0.008 axis_med=35.09 R_n=0.388 peak_k=4 coverage=0.973 eff_modes=0.955 noise=0.16 R_1..16=[0.15 0.15 0.15 0.39 0.16 0.15 0.16 0.35 0.16 0.15 0.15 0.16 0.16 0.14 0.17 0.17] ring_peak_k=4 ring_flatness=0.000 ring_F_1..=[0.01 0.01 0.01 0.71 0.01 0.01 0.01 0.21 0.00 0.00 0.00 0.01 0.00 0.00 0.00 0.00] t=2s
+NGON shape=pyr5 n=5 split=in images=100 S=32 ne_med=27.91 ne_img_med=37.08 acc5=0.007 axis_med=25.63 R_n=0.249 peak_k=5 coverage=0.906 eff_modes=0.939 noise=0.16 R_1..16=[0.16 0.14 0.16 0.15 0.25 0.15 0.15 0.15 0.15 0.18 0.16 0.15 0.16 0.16 0.15 0.15] ring_peak_k=5 ring_flatness=0.000 ring_F_1..=[0.01 0.01 0.01 0.01 0.59 0.01 0.01 0.00 0.00 0.04 0.00 0.00 0.00 0.00 0.03 0.00] t=2s
+NGON shape=pyr6 n=6 split=in images=100 S=32 ne_med=26.02 ne_img_med=25.95 acc5=0.013 axis_med=24.37 R_n=0.351 peak_k=6 coverage=0.923 eff_modes=0.925 noise=0.16 R_1..16=[0.16 0.15 0.14 0.18 0.15 0.35 0.17 0.16 0.15 0.15 0.16 0.19 0.16 0.16 0.17 0.15] ring_peak_k=6 ring_flatness=0.000 ring_F_1..=[0.01 0.01 0.01 0.01 0.01 0.54 0.01 0.01 0.00 0.00 0.00 0.01 0.00 0.00 0.00 0.00] t=3s
+NGON shape=pyr7 n=7 split=interp images=100 S=32 ne_med=27.53 ne_img_med=27.54 acc5=0.008 axis_med=20.30 R_n=0.169 peak_k=8 coverage=0.823 eff_modes=0.897 noise=0.16 R_1..16=[0.16 0.14 0.18 0.15 0.16 0.18 0.17 0.21 0.16 0.16 0.16 0.15 0.15 0.15 0.15 0.17] ring_peak_k=6 ring_flatness=0.437 ring_F_1..=[0.01 0.01 0.01 0.02 0.01 0.11 0.00 0.08 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00] t=3s
+NGON shape=pyr8 n=8 split=in images=100 S=32 ne_med=24.23 ne_img_med=23.90 acc5=0.009 axis_med=22.42 R_n=0.327 peak_k=8 coverage=0.930 eff_modes=0.893 noise=0.16 R_1..16=[0.15 0.15 0.17 0.16 0.16 0.15 0.15 0.33 0.16 0.17 0.17 0.14 0.15 0.16 0.16 0.15] ring_peak_k=8 ring_flatness=0.436 ring_F_1..=[0.01 0.01 0.01 0.01 0.01 0.01 0.00 0.17 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00] t=4s
+NGON shape=pyr9 n=9 split=extrap images=100 S=32 ne_med=24.59 ne_img_med=24.57 acc5=0.010 axis_med=20.52 R_n=0.155 peak_k=8 coverage=0.892 eff_modes=0.874 noise=0.16 R_1..16=[0.16 0.16 0.15 0.14 0.16 0.18 0.16 0.22 0.16 0.15 0.15 0.16 0.16 0.17 0.15 0.16] ring_peak_k=8 ring_flatness=0.630 ring_F_1..=[0.01 0.01 0.01 0.02 0.01 0.02 0.00 0.07 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00] t=5s
+NGON shape=pyr10 n=10 split=extrap images=100 S=32 ne_med=24.08 ne_img_med=24.17 acc5=0.010 axis_med=21.10 R_n=0.153 peak_k=8 coverage=0.839 eff_modes=0.855 noise=0.16 R_1..16=[0.14 0.16 0.16 0.16 0.15 0.16 0.15 0.25 0.16 0.15 0.15 0.16 0.17 0.16 0.15 0.15] ring_peak_k=8 ring_flatness=0.556 ring_F_1..=[0.01 0.01 0.01 0.01 0.01 0.01 0.00 0.12 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00] t=5s
+NGON shape=pyr11 n=11 split=extrap images=100 S=32 ne_med=21.70 ne_img_med=21.73 acc5=0.007 axis_med=18.99 R_n=0.163 peak_k=8 coverage=0.807 eff_modes=0.841 noise=0.16 R_1..16=[0.16 0.15 0.16 0.16 0.16 0.15 0.16 0.18 0.15 0.14 0.16 0.15 0.16 0.17 0.17 0.17] ring_peak_k=8 ring_flatness=0.705 ring_F_1..=[0.01 0.01 0.01 0.01 0.01 0.01 0.00 0.05 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00] t=6s
+NGON shape=pyr12 n=12 split=extrap images=100 S=32 ne_med=21.88 ne_img_med=21.78 acc5=0.012 axis_med=19.81 R_n=0.158 peak_k=8 coverage=0.760 eff_modes=0.820 noise=0.16 R_1..16=[0.17 0.15 0.15 0.16 0.16 0.15 0.17 0.20 0.16 0.16 0.17 0.16 0.16 0.15 0.16 0.16] ring_peak_k=8 ring_flatness=0.686 ring_F_1..=[0.01 0.01 0.01 0.01 0.01 0.01 0.00 0.07 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00] t=6s
+NGON shape=pyr13 n=13 split=extrap images=100 S=32 ne_med=21.78 ne_img_med=21.84 acc5=0.016 axis_med=19.96 R_n=0.163 peak_k=8 coverage=0.713 eff_modes=0.810 noise=0.16 R_1..16=[0.14 0.16 0.16 0.16 0.15 0.15 0.16 0.17 0.16 0.17 0.16 0.15 0.16 0.15 0.16 0.15] ring_peak_k=8 ring_flatness=0.731 ring_F_1..=[0.01 0.01 0.01 0.01 0.01 0.01 0.00 0.05 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00] t=7s
+NGON_DONE shapes=11 samples=32 kind=wignerd wall=7s -> /kaggle/working/ngon_ood_wd8_e40_s0.ngon.npz
+        pyr3     1.14    1.000    1.000
+        pyr4     1.19    1.000    1.000
+        pyr5     0.82    1.000    1.000
+        pyr6     1.28    1.000    1.000
+        pyr7     8.00    0.810    1.000
+        pyr8     1.32    1.000    1.000
+        pyr9     6.79    0.810    1.000
+       pyr10     3.74    0.950    1.000
+       pyr11     8.62    1.000    1.000
+       pyr12    10.13    1.000    1.000
+       pyr13     9.85    1.000    1.000
+wandb:              epoch_time █▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁
+wandb:              epoch_time 39.39112
+==== DONE ngon_ood_wd8_e40_s0 rc=0 wall=27.1 min
+==== RUN ngon_ood_wd16_e40_s0 (watchdog 50 min)
+Trainable params: 25,751,400
+ngon_ood_wd16_e40_s0 epoch_time 77.59095788002014
+ngon_ood_wd16_e40_s0 epoch_time 67.57971858978271
+ngon_ood_wd16_e40_s0 epoch_time 66.8711850643158
+ngon_ood_wd16_e40_s0 epoch_time 67.7327208518982
+ngon_ood_wd16_e40_s0 epoch_time 66.41484761238098
+ngon_ood_wd16_e40_s0 epoch_time 68.15455174446106
+ngon_ood_wd16_e40_s0 epoch_time 67.36622309684753
+ngon_ood_wd16_e40_s0 epoch_time 67.1385486125946
+ngon_ood_wd16_e40_s0 epoch_time 68.33532238006592
+ngon_ood_wd16_e40_s0 epoch_time 68.0015058517456
+ngon_ood_wd16_e40_s0 epoch_time 67.03414225578308
+ngon_ood_wd16_e40_s0 epoch_time 67.78852581977844
+ngon_ood_wd16_e40_s0 epoch_time 69.78590297698975
+ngon_ood_wd16_e40_s0 epoch_time 67.4115617275238
+ngon_ood_wd16_e40_s0 epoch_time 67.63924145698547
+ngon_ood_wd16_e40_s0 epoch_time 70.08149933815002
+ngon_ood_wd16_e40_s0 epoch_time 67.54749870300293
+ngon_ood_wd16_e40_s0 epoch_time 69.21227645874023
+ngon_ood_wd16_e40_s0 epoch_time 69.71544933319092
+ngon_ood_wd16_e40_s0 epoch_time 68.92347288131714
+ngon_ood_wd16_e40_s0 epoch_time 69.33104586601257
+ngon_ood_wd16_e40_s0 epoch_time 67.11572027206421
+ngon_ood_wd16_e40_s0 epoch_time 68.2706024646759
+ngon_ood_wd16_e40_s0 epoch_time 67.80205488204956
+ngon_ood_wd16_e40_s0 epoch_time 68.21919775009155
+ngon_ood_wd16_e40_s0 epoch_time 70.06348896026611
+ngon_ood_wd16_e40_s0 epoch_time 69.05302786827087
+ngon_ood_wd16_e40_s0 epoch_time 67.87459444999695
+ngon_ood_wd16_e40_s0 epoch_time 69.11998772621155
+ngon_ood_wd16_e40_s0 epoch_time 71.05121779441833
+ngon_ood_wd16_e40_s0 epoch_time 68.10065388679504
+ngon_ood_wd16_e40_s0 epoch_time 67.50638103485107
+ngon_ood_wd16_e40_s0 epoch_time 68.14347052574158
+ngon_ood_wd16_e40_s0 epoch_time 70.46963930130005
+ngon_ood_wd16_e40_s0 epoch_time 67.534343957901
+ngon_ood_wd16_e40_s0 epoch_time 67.9515450000763
+ngon_ood_wd16_e40_s0 epoch_time 66.90984511375427
+ngon_ood_wd16_e40_s0 epoch_time 69.54735445976257
+ngon_ood_wd16_e40_s0 epoch_time 67.10252928733826
+ngon_ood_wd16_e40_s0 epoch_time 69.11042594909668
+NGON_CHECKPOINT /kaggle/working/ngon_ood_wd16_e40_s0.final.pth
+NGON shape=pyr3 n=3 split=in images=100 S=32 ne_med=56.07 ne_img_med=56.69 acc5=0.026 axis_med=50.06 R_n=0.324 peak_k=3 coverage=0.987 eff_modes=0.972 noise=0.16 R_1..16=[0.15 0.15 0.32 0.15 0.17 0.24 0.16 0.17 0.18 0.17 0.17 0.21 0.16 0.16 0.17 0.17] ring_peak_k=3 ring_flatness=0.000 ring_F_1..=[0.01 0.01 0.89 0.01 0.01 0.73 0.01 0.01 0.60 0.01 0.01 0.42 0.01 0.01 0.19 0.00] t=2s
+NGON shape=pyr4 n=4 split=in images=100 S=32 ne_med=52.88 ne_img_med=52.78 acc5=0.031 axis_med=48.08 R_n=0.325 peak_k=4 coverage=0.978 eff_modes=0.956 noise=0.16 R_1..16=[0.15 0.16 0.15 0.32 0.17 0.14 0.17 0.24 0.16 0.15 0.16 0.21 0.17 0.14 0.14 0.19] ring_peak_k=4 ring_flatness=0.000 ring_F_1..=[0.01 0.02 0.01 0.83 0.01 0.02 0.01 0.64 0.01 0.01 0.01 0.40 0.01 0.01 0.00 0.11] t=4s
+NGON shape=pyr5 n=5 split=in images=100 S=32 ne_med=51.09 ne_img_med=51.06 acc5=0.028 axis_med=46.16 R_n=0.287 peak_k=5 coverage=0.886 eff_modes=0.933 noise=0.16 R_1..16=[0.17 0.16 0.16 0.15 0.29 0.16 0.16 0.15 0.17 0.26 0.15 0.15 0.16 0.15 0.15 0.16] ring_peak_k=5 ring_flatness=0.000 ring_F_1..=[0.01 0.02 0.02 0.02 0.79 0.01 0.01 0.02 0.01 0.52 0.01 0.01 0.01 0.01 0.16 0.00] t=6s
+NGON shape=pyr6 n=6 split=in images=100 S=32 ne_med=50.36 ne_img_med=47.86 acc5=0.034 axis_med=44.98 R_n=0.286 peak_k=6 coverage=0.920 eff_modes=0.924 noise=0.16 R_1..16=[0.17 0.15 0.14 0.16 0.15 0.29 0.16 0.17 0.15 0.15 0.15 0.25 0.17 0.14 0.15 0.17] ring_peak_k=6 ring_flatness=0.000 ring_F_1..=[0.01 0.02 0.01 0.02 0.01 0.77 0.01 0.01 0.01 0.01 0.01 0.40 0.01 0.01 0.00 0.00] t=8s
+NGON shape=pyr7 n=7 split=interp images=100 S=32 ne_med=45.28 ne_img_med=44.64 acc5=0.017 axis_med=43.48 R_n=0.168 peak_k=8 coverage=0.849 eff_modes=0.905 noise=0.16 R_1..16=[0.16 0.16 0.16 0.16 0.16 0.19 0.17 0.22 0.15 0.18 0.16 0.17 0.17 0.16 0.16 0.22] ring_peak_k=8 ring_flatness=0.003 ring_F_1..=[0.01 0.04 0.01 0.01 0.01 0.20 0.01 0.49 0.01 0.02 0.01 0.04 0.01 0.04 0.00 0.05] t=11s
+NGON shape=pyr8 n=8 split=in images=100 S=32 ne_med=46.82 ne_img_med=41.93 acc5=0.040 axis_med=42.93 R_n=0.242 peak_k=8 coverage=0.934 eff_modes=0.900 noise=0.16 R_1..16=[0.14 0.15 0.14 0.17 0.16 0.16 0.16 0.24 0.15 0.15 0.15 0.16 0.16 0.15 0.16 0.22] ring_peak_k=8 ring_flatness=0.000 ring_F_1..=[0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.63 0.01 0.01 0.01 0.01 0.00 0.01 0.00 0.10] t=13s
+NGON shape=pyr9 n=9 split=extrap images=100 S=32 ne_med=45.92 ne_img_med=42.19 acc5=0.016 axis_med=44.85 R_n=0.166 peak_k=8 coverage=0.883 eff_modes=0.872 noise=0.16 R_1..16=[0.16 0.16 0.16 0.15 0.15 0.15 0.16 0.23 0.17 0.17 0.15 0.16 0.15 0.17 0.16 0.22] ring_peak_k=8 ring_flatness=0.000 ring_F_1..=[0.01 0.02 0.01 0.01 0.01 0.01 0.01 0.63 0.01 0.01 0.01 0.01 0.01 0.01 0.00 0.10] t=15s
+NGON shape=pyr10 n=10 split=extrap images=100 S=32 ne_med=46.90 ne_img_med=47.72 acc5=0.021 axis_med=45.76 R_n=0.172 peak_k=8 coverage=0.843 eff_modes=0.856 noise=0.16 R_1..16=[0.16 0.16 0.15 0.16 0.16 0.16 0.17 0.23 0.15 0.17 0.17 0.17 0.15 0.16 0.16 0.21] ring_peak_k=8 ring_flatness=0.000 ring_F_1..=[0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.60 0.01 0.01 0.00 0.01 0.00 0.01 0.00 0.07] t=17s
+NGON shape=pyr11 n=11 split=extrap images=100 S=32 ne_med=35.55 ne_img_med=36.41 acc5=0.030 axis_med=34.20 R_n=0.166 peak_k=8 coverage=0.799 eff_modes=0.842 noise=0.16 R_1..16=[0.16 0.14 0.15 0.16 0.16 0.15 0.17 0.23 0.16 0.14 0.17 0.17 0.16 0.16 0.17 0.19] ring_peak_k=8 ring_flatness=0.085 ring_F_1..=[0.01 0.02 0.01 0.02 0.01 0.02 0.01 0.45 0.01 0.02 0.01 0.01 0.00 0.00 0.00 0.03] t=19s
+NGON shape=pyr12 n=12 split=extrap images=100 S=32 ne_med=34.73 ne_img_med=38.34 acc5=0.024 axis_med=33.59 R_n=0.156 peak_k=8 coverage=0.752 eff_modes=0.814 noise=0.16 R_1..16=[0.16 0.16 0.16 0.15 0.15 0.16 0.15 0.23 0.15 0.16 0.17 0.16 0.14 0.17 0.16 0.19] ring_peak_k=8 ring_flatness=0.066 ring_F_1..=[0.01 0.02 0.01 0.01 0.01 0.01 0.01 0.47 0.01 0.01 0.01 0.01 0.00 0.00 0.00 0.03] t=21s
+NGON shape=pyr13 n=13 split=extrap images=100 S=32 ne_med=36.44 ne_img_med=40.85 acc5=0.028 axis_med=35.51 R_n=0.156 peak_k=8 coverage=0.716 eff_modes=0.808 noise=0.16 R_1..16=[0.17 0.15 0.17 0.16 0.16 0.14 0.15 0.23 0.16 0.15 0.17 0.16 0.16 0.16 0.15 0.19] ring_peak_k=8 ring_flatness=0.007 ring_F_1..=[0.01 0.01 0.01 0.01 0.01 0.01 0.01 0.54 0.01 0.01 0.01 0.01 0.01 0.01 0.00 0.04] t=23s
+NGON_DONE shapes=11 samples=32 kind=wignerd wall=23s -> /kaggle/working/ngon_ood_wd16_e40_s0.ngon.npz
+        pyr3     1.50    1.000    1.000
+        pyr4     1.62    1.000    1.000
+        pyr5     1.14    1.000    1.000
+        pyr6     1.74    1.000    1.000
+        pyr7     5.34    0.870    1.000
+        pyr8     1.43    1.000    1.000
+        pyr9    10.59    0.900    1.000
+       pyr10    13.92    0.620    1.000
+       pyr11     4.69    0.920    1.000
+       pyr12     9.94    0.990    1.000
+       pyr13     7.16    1.000    1.000
+wandb:              epoch_time █▂▁▂▁▂▂▁▂▂▁▂▃▂▂▃▂▃▃▃▃▁▂▂▂▃▃▂▃▄▂▂▂▄▂▂▁▃▁▃
+wandb:              epoch_time 69.11043
+==== DONE ngon_ood_wd16_e40_s0 rc=0 wall=47.7 min

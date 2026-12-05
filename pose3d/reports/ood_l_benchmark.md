@@ -191,9 +191,38 @@ R_k) separate "knows the order" from "knows where the vertices are":
 * **Wigner-D L = 8** has no aligned n-fold component on any unseen shape (A_n ~ 0); its pyr7 density is 6-fold and its
   9..13 densities are flat rings (4.1).
 
-### 4.5 Wigner-D controls (`ngon-ood-wd-ctrl`)
+### 4.5 Wigner-D controls (`ainursarimov/ngon-ood-wd-ctrl`; L = 8 then L = 16, 40 epochs each, 27 + 48 min wall)
 
-*(pending: L = 8 for 40 epochs, compute-matched; L = 16 for 40 epochs, band covering every test n)*
+Two questions: does the 12-epoch Wigner-D lose only for lack of training (it ran 9 min against 33-38 min for the
+flows), and does it extrapolate once its band L covers every test order (L = 16 >= 13)? The L = 16 run evaluates on the
+HEALPix grid of recursion level 4 instead of 5 (`--i2s_eval_rec_level 4`, for memory); everything else is as in 4.1.
+
+Medoid error (deg) and the ring-density diagnostics ("ring" = the model's density on the circle of rotations that
+share the true axis; ring_peak_k = its strongest Fourier order k, ring_flatness = min / max of the ring density, averaged
+over test images, so 1 is a flat ring and 0 a ring with an empty gap):
+
+| run | metric | pyr3 | pyr4 | pyr5 | pyr6 | pyr7 | pyr8 | pyr9 | pyr10 | pyr11 | pyr12 | pyr13 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| L = 8, 12 ep (4.1) | medoid | 0.84 | 1.18 | 1.33 | 1.33 | 22.3 | 4.31 | 7.79 | 8.04 | 5.26 | 9.30 | 6.09 |
+| L = 8, 40 ep | medoid | 1.14 | 1.19 | 0.82 | 1.28 | 8.00 | 1.32 | 6.79 | 3.74 | 8.62 | 10.1 | 9.85 |
+| L = 16, 40 ep | medoid | 1.50 | 1.62 | 1.14 | 1.74 | 5.34 | 1.43 | 10.6 | 13.9 | 4.69 | 9.94 | 7.16 |
+| L = 8, 40 ep | ring_peak_k / flatness | 3 / 0.00 | 4 / 0.00 | 5 / 0.00 | 6 / 0.00 | 6 / 0.44 | 8 / 0.44 | 8 / 0.63 | 8 / 0.56 | 8 / 0.70 | 8 / 0.69 | 8 / 0.73 |
+| L = 16, 40 ep | ring_peak_k / flatness | 3 / 0.00 | 4 / 0.00 | 5 / 0.00 | 6 / 0.00 | 8 / 0.00 | 8 / 0.00 | 8 / 0.00 | 8 / 0.00 | 8 / 0.09 | 8 / 0.07 | 8 / 0.01 |
+| L = 8, 40 ep | A_n (sampled) | 0.29 | 0.37 | 0.22 | 0.33 | 0.02 | 0.30 | 0.02 | -0.00 | 0.01 | -0.01 | 0.01 |
+| L = 16, 40 ep | A_n (sampled) | 0.31 | 0.31 | 0.26 | 0.26 | 0.02 | 0.20 | -0.01 | 0.02 | 0.00 | 0.02 | -0.00 |
+
+(A_n of samples drawn from the grid density is low even in distribution, 0.2-0.4, because the density is broad at
+this training length: ne_med of samples is 25-57 deg against a medoid of ~1 deg. The ring diagnostics and the medoid
+are the meaningful Wigner-D numbers.)
+
+* **More training does not make Wigner-D L = 8 extrapolate.** The ring for n = 9..13 stops being flat (flatness 0.85 ->
+  0.6-0.7) but its peak is k = 8, the largest training order, not n; the medoid errors stay at the ring guess 90/n
+  (n = 10 is 3.7, below the 9.0 guess, the others 6.8-10.1). In-distribution and the 8-gon improve (pyr8 4.3 -> 1.3).
+* **A band that covers the test orders does not either.** With L = 16 every ring is structured (flatness <= 0.09) but
+  always 8-fold for n >= 7 (for n = 9, 10, 11, 13: |F_8| / F_0 = 0.63, 0.60, 0.45, 0.54 against |F_n| / F_0 ~ 0.01): the head can represent a 9..13-fold ring and never learns to emit one, because no training
+  shape asks for degrees above 8. Its unseen-order errors (4.7-13.9) are at or above the ring guess; for n = 10 the
+  8-fold answer is worse than guessing. So DORE's band rule is a sufficient reason for failure, not the only one:
+  a spectral density head trained on n <= 8 maps an unseen order to the nearest trained one whatever its L.
 
 ### 4.6 Capacity-swapped flows (`ngon-ood-cos-wide`, `ngon-ood-dit-small`)
 
