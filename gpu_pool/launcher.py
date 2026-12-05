@@ -650,6 +650,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--accelerator", default="t4", choices=sorted(ACCELERATORS))
     parser.add_argument("--dataset", action="append", default=[], help="owner/slug (repeatable)")
     parser.add_argument(
+        "--kernel-source", action="append", default=[],
+        help="owner/slug of another notebook whose output is mounted under /kaggle/input (repeatable); "
+             "the notebook must belong to the target account or be public, so pin --account")
+    parser.add_argument(
         "--competition",
         action="append",
         default=[],
@@ -678,6 +682,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     common = dict(
         accelerator=args.accelerator,
         datasets=args.dataset,
+        kernel_sources=args.kernel_source,
         competitions=args.competition,
         is_private=not args.public,
         enable_internet=not args.no_internet,
