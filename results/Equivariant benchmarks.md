@@ -24,23 +24,23 @@ MRE = mean over classes of the per-class median rotation error (°), lower is be
 
 ## 3. hsym: untextured CAD renders, full train, random SO(3) poses
 
-Test sets: `uniform` = random rotations, `orig` = annotated pose. "sym" = symmetry-aware scoring over 12 classes (identical-looking poses count as correct); "10 cl" = without bottle and diningtable.
+Test sets: `uniform` = random rotations, `orig` = annotated pose. "10 cl" = without bottle and diningtable; "12 cl" = all classes, plain scoring; "sym" = all 12 classes, symmetry-aware (identical-looking poses count as correct).
 
-| model | uniform, 10 cl | uniform, sym | orig, 10 cl | orig, sym |
-|---|---|---|---|---|
-| GATr-cos | **1.17** | **1.11** | **0.70** | **0.65** |
-| DiT | 2.05 | 1.97 | 0.92 | 0.87 |
-| Wigner-D | 2.64 | 2.82 | 1.42 | 1.38 |
-| Image2Sphere | 3.44 | 3.29 | 2.41 | 2.42 |
-| DiT + bias | — | — | — | — |
+| model | uniform, 10 cl | uniform, 12 cl | uniform, sym | orig, 10 cl | orig, 12 cl | orig, sym |
+|---|---|---|---|---|---|---|
+| GATr-cos | **1.17** | **9.99** | **1.11** | **0.70** | **0.70** | **0.65** |
+| DiT | 2.05 | 16.26 | 1.97 | 0.92 | 0.96 | 0.87 |
+| Wigner-D | 2.64 | 13.05 | 2.82 | 1.42 | 1.44 | 1.38 |
+| Image2Sphere | 3.44 | 18.64 | 3.29 | 2.41 | 2.51 | 2.42 |
+| DiT + bias | — | — | — | — | — | — |
 
 ## 4. hsym10: same as 3, 10 % train (1,837 objects), RTX
 
-| model | uniform, 10 cl | uniform, sym | orig, 10 cl | orig, sym |
-|---|---|---|---|---|
-| GATr-cos | **7.64** | **7.13** | **3.37** | **3.25** |
-| DiT | 18.51 | 18.41 | 4.98 | 5.12 |
-| DiT + bias | 15.92 | 15.35 | 4.54 | 4.52 |
+| model | uniform, 10 cl | uniform, 12 cl | uniform, sym | orig, 10 cl | orig, 12 cl | orig, sym |
+|---|---|---|---|---|---|---|
+| GATr-cos | **7.64** | **19.42** | **7.13** | **3.37** | **3.45** | **3.25** |
+| DiT + bias | 15.92 | 26.34 | 15.35 | 4.54 | 5.06 | 4.52 |
+| DiT | 18.51 | 28.86 | 18.41 | 4.98 | 5.38 | 5.12 |
 
 ## 5. Bottles on real Pascal (full train, upright): plain vs symmetry-aware
 
