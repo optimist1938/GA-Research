@@ -30,6 +30,9 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
   tensor through one linear layer and should be unaffected). Approved by the user.
 * 21:59 UTC: batch 2 launched: `grig0ryz/gatr-ood-dev-cosboth` (G1), `grig0ryz/gatr-ood-dev-cosbothnorm` (G2),
   `avgurpetrovich/gatr-ood-hirrb-cospolar` (G4), `avgurpetrovich/gatr-ood-dev-ditboth` (G5). ETA ~22:20-22:32.
+* 22:33 UTC: batch 2 done (section 5). **G1 (`frame_both`) transfers: A_7 0.91, A_8 0.82 (DiT-geobias 0.85-0.86 /
+  0.51-0.57)**; selected by the dev rule. G4 (`frame_polar`, 10 orders at once) still stalls. Next: Fable
+  interpretation and the final-run plan.
 
   Meaning of `frame_both`: the bivector part of pose channel i holds dual(R e_i), which for a rotation frame equals the
   oriented plane of the other two axes (R e2 ^ R e3, R e3 ^ R e1, R e1 ^ R e2): the plane one turns in when spinning
@@ -169,6 +172,23 @@ nearest-equivalent error of the samples (deg), A_n = phase-aligned n-fold streng
 | D1 | `grig0ryz/gatr-ood-dev-cospolar` | `cos` + `--pin_pose_encoding frame_polar` | 18.4 / 4.6 / 3.0 / 2.8 / 2.4 | 0.83 / 0.66 / 0.66 / 0.64 (0.96-0.97) | 6.62 / 0.48 | 4.76 / 0.66 |
 | D0' | `avgurpetrovich/gatr-ood-dev-dit-turn` (run 1) | `dit` (baseline) | final 0.30 (19.9 min wall) | 0.30 / 0.27 / 0.30 / 0.34 (0.98-1.00) | 0.75 / 0.86 | 3.86 / 0.51 |
 | D2 | `avgurpetrovich/gatr-ood-dev-dit-turn` (run 2) | `cos` + `--ngon_label_turn 90` (diagnostic) | final 0.60 | 30.0 / 0.45 / 18.0 / 29.8 (0.00 / 1.00 / 0.00 / -0.99) | 12.88 / -0.01 | 0.81 / 0.96 |
+
+| G1 | `grig0ryz/gatr-ood-dev-cosboth` | `cos` + `--pin_pose_encoding frame_both` | 18.9 / 2.19 / 1.51 / - / final 0.5 | 0.60 / 0.55 / 0.59 / 0.59 (0.97-0.98); medoid 0.38 / 0.43 / 0.40 / 0.48 | 1.48 / **0.91** (medoid 1.01) | 2.12 / **0.82** (medoid 1.93) |
+| G2 | `grig0ryz/gatr-ood-dev-cosbothnorm` | G1 + `--gatr_final_norm` | 25.1 / 6.0 / 3.07 / - | 0.81 / 0.94 / 0.93 / 1.01 (0.84-0.90); medoid 0.37 / 0.64 / 0.43 / 0.59 | 3.38 / 0.65 (medoid 1.92) | 5.52 / 0.53 (medoid 4.45) |
+| G5 | `avgurpetrovich/gatr-ood-dev-ditboth` | `dit` + `--pin_pose_encoding frame_both` (fairness control) | 2.49 / 1.46 / 1.28 / 1.08 | 0.29 / 0.26 / 0.26 / 0.29 (0.97-1.00); medoid 0.17 / 0.25 / 0.16 / 0.26 | 0.64 / 0.85 (medoid 0.52) | 2.82 / 0.57 (medoid 2.55) |
+
+Unified bottom view (one model for pyr4..13, all seen; 4,000 views per shape, 10 epochs):
+
+| # | kernel | config | val median (ep 1/3/6/9) | ne_med pyr4..13 (all A_n ~ 0) |
+|---|---|---|---|---|
+| G4 | `avgurpetrovich/gatr-ood-hirrb-cospolar` | `cos` + `frame_polar` | 13.3 / 12.9 / 12.7 / 12.6 (**stalled**, loss 2.32) | 22.1 / 17.9 / 15.3 / 12.9 / 11.0 / 10.0 / 9.0 / 8.6 / 7.4 / 6.9 (= 90/n) |
+
+**Batch 2 (22:30 UTC).** `frame_both` (G1) is the best GATr configuration by the fixed rule (mean(A_7, A_8) = 0.87,
+in-distribution medoid 0.38-0.48 <= 0.6): it transfers better than D1 (0.57) and better than DiT-geobias
+(D0' 0.69, G5 0.71) on this metric; DiT is sharper in distribution (medoid 0.16-0.26) and on 7 by medoid (0.52 vs
+1.01), GATr better on 8 (1.93 vs 2.55). The normalised read-out (G2) hurts. DiT is unaffected by `frame_both`
+(G5 vs D0': A_7 0.85 vs 0.86, A_8 0.57 vs 0.51), as expected for a linear pose embedding. On the 10-order unified set
+`frame_polar` still stalls (G4); `frame_both` there is untested.
 
 **D0 never learned the turn, even for the training orders**: from epoch 3 the loss sits on a plateau (2.33) with the
 axis found (0.2-0.3 deg) and the turn guessed (errors equal to 90/n). This is the same stall as the GATr-cos runs of the
