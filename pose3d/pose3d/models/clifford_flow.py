@@ -102,7 +102,8 @@ class ImageToMultivectors(nn.Module):
                  dircloud_grid: int = 7,
                  dircloud_up_token: bool = False,
                  sphere: dict = None,
-                 points: int = 0):
+                 points: int = 0,
+                 polar: dict = None):
         super().__init__()
         if cond_tokens not in ("pooled", "so2", "dircloud", "spherecloud", "sphere", "points", "pointsphere",
                                "pointcloud", "pointgatrsphere", "spheregatr"):
@@ -147,7 +148,17 @@ class ImageToMultivectors(nn.Module):
             return
         self.backbone = build_encoder(encoder_type, pretrained=pretrained_backbone,
                                       depth_anything_model=depth_anything_model)
-        if cond_tokens == "spherecloud" and dircloud_grid != 7:
+        if polar is not None:
+            # Polar front end (models/polar_front.py): polar warp, circular padding along the angle, dilated last stage.
+            if cond_tokens != "spherecloud":
+                raise ValueError("the polar front end needs cond_tokens='spherecloud'")
+            from pose3d.models.encoders import dilate_last_stage
+            from pose3d.models.polar_front import PolarBackbone
+            dilate_last_stage(self.backbone)
+            pw = int(polar.get("width", 448))
+            self.backbone = PolarBackbone(self.backbone, height=pw // 4, width=pw)
+            self.backbone.output_shape = (self.backbone.backbone.output_shape[0], pw // 64, pw // 16)
+        elif cond_tokens == "spherecloud" and dircloud_grid != 7:
             from pose3d.models.encoders import dilate_last_stage
             if dircloud_grid != 14:
                 raise ValueError("dircloud_grid must be 7 or 14")
@@ -185,9 +196,16 @@ class ImageToMultivectors(nn.Module):
         if cond_tokens == "spherecloud":
             # P1's cloud from the image2sphere lift: the 88 hemisphere points and their lifted signal, plus the
             # e3 axis, packed (B, 89, 8 + dircloud_scalars + 1); see models/dircloud_head.py.
-            from pose3d.models.dircloud_head import SphereCloudHead
-            self.conv_adapter = SphereCloudHead(backbone_channels, scalars=dircloud_scalars, nside=dircloud_nside,
-                                                grid=dircloud_grid)
+            if polar is not None:
+                from pose3d.models.polar_front import PolarCloudHead
+                pw = int(polar.get("width", 448))
+                self.conv_adapter = PolarCloudHead(backbone_channels, scalars=dircloud_scalars, k=pw // 64,
+                                                   m=pw // 16, height=pw // 4, width=pw,
+                                                   coverage=float(polar.get("coverage", 0.9)))
+            else:
+                from pose3d.models.dircloud_head import SphereCloudHead
+                self.conv_adapter = SphereCloudHead(backbone_channels, scalars=dircloud_scalars, nside=dircloud_nside,
+                                                    grid=dircloud_grid)
             self.n_mv = self.conv_adapter.n_tokens
             return
         if cond_tokens == "spheregatr":
@@ -354,7 +372,8 @@ class CliffordFlow(nn.Module):
                  stf_track: bool = False,
                  stf_lmax: int = 3,
                  stf_channels: int = 8,
-                 stf_inject: str = "gram"):
+                 stf_inject: str = "gram",
+                 polar: dict = None):
         super().__init__()
         if stf_track and (vector_field != "gatr" or mlp_heads or fisher_checkpoint or cond_tokens != "pooled"
                           or pose_tokens != "rotor"):
@@ -467,7 +486,7 @@ class CliffordFlow(nn.Module):
                         dict({k: so3f[k] for k in ("c_s", "c_f", "lmax", "nside") if k in so3f},
                              **({"gatr": dict(gatr_encoder or gatr_plain)}
                                 if cond_tokens in ("pointgatrsphere", "spheregatr") else {}))),
-                points=n_points)
+                points=n_points, polar=polar)
             cond_in_features = self.adapter.n_mv
             if cond_tokens in clouds:
                 self.n_cond_mv = self.adapter.n_mv   # the cloud's size, not a free choice
