@@ -21,7 +21,9 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
   `avgurpetrovich/gatr-ood-dev-dit-turn` (D0' then D2). ETA ~20:52 (D0, D1) and ~21:20 (D2).
 * 20:55 UTC: D0 and D1 done (section 5). The baseline stalls at the guessing level even in distribution; the all-polar
   pose token learns every training order and transfers partly (A_7 0.48, A_8 0.66). Second Fable investigation (why
-  GATr learns high degrees poorly in general, CPU field-only test) running. D0' / D2 pending.
+  GATr learns high degrees poorly in general, CPU field-only test) running.
+* 21:10 UTC: D0' (DiT-geobias) and D2 done. DiT still leads on unseen 7 and in distribution; level on unseen 8. D2
+  confirms the frame-locking predicted by the mirror law. Waiting for the second Fable analysis before the next batch.
 
 ## 1. Fairness rules followed
 
@@ -119,12 +121,25 @@ nearest-equivalent error of the samples (deg), A_n = phase-aligned n-fold streng
 |---|---|---|---|---|---|---|
 | D0 | `grig0ryz/gatr-ood-dev-cos` | `cos` (baseline) | 42.4 / 17.5 / 17.6 / 17.4 / 17.4 (**stalled**) | 29.1 / 22.3 / 17.8 / 15.4 (A ~0: guessing level) | 13.2 / -0.02 | 11.5 / -0.01 |
 | D1 | `grig0ryz/gatr-ood-dev-cospolar` | `cos` + `--pin_pose_encoding frame_polar` | 18.4 / 4.6 / 3.0 / 2.8 / 2.4 | 0.83 / 0.66 / 0.66 / 0.64 (0.96-0.97) | 6.62 / 0.48 | 4.76 / 0.66 |
+| D0' | `avgurpetrovich/gatr-ood-dev-dit-turn` (run 1) | `dit` (baseline) | final 0.30 (19.9 min wall) | 0.30 / 0.27 / 0.30 / 0.34 (0.98-1.00) | 0.75 / 0.86 | 3.86 / 0.51 |
+| D2 | `avgurpetrovich/gatr-ood-dev-dit-turn` (run 2) | `cos` + `--ngon_label_turn 90` (diagnostic) | final 0.60 | 30.0 / 0.45 / 18.0 / 29.8 (0.00 / 1.00 / 0.00 / -0.99) | 12.88 / -0.01 | 0.81 / 0.96 |
 
 **D0 never learned the turn, even for the training orders**: from epoch 3 the loss sits on a plateau (2.33) with the
 axis found (0.2-0.3 deg) and the turn guessed (errors equal to 90/n). This is the same stall as the GATr-cos runs of the
 high-irreps benchmark (validation 10-11 deg throughout, partial logs of `elizavetak0zlova/hirr-p1-a`), so the problem
 is not only out-of-distribution. The original 5-shape OOD-L GATr-cos run did escape it (in-distribution 0.3-0.5 deg).
 With the all-polar pose token (D1) the model leaves the plateau by epoch 3 and learns every training order.
+
+**D1 against DiT-geobias (D0'):** in distribution DiT is about twice as sharp (0.3 vs 0.7 deg). On unseen 8 the two are
+level (A_8 0.66 for D1 vs 0.51; error 4.8 vs 3.9 deg); on unseen 7 DiT is far ahead (A_7 0.86 vs 0.48). The pose
+typing was a real defect but not the whole gap.
+
+**D2 (diagnostic, old pose typing, every label turned by 90 deg about the axis):** the n-fold order is learned for every
+n (dominant order = n in 95-100 % of images), but for every n where 90 deg is not a symmetry each image is off by
+exactly (90 deg mod 360/n), folded to the nearest equivalent: 30.0 (n = 3), 18.0 (5), 29.8 (6), 12.9 (7), with
+acc@5 = 0. For n = 4 and 8, where the turn is itself a symmetry, it is solved (0.45 deg; unseen 8 at 0.81 deg,
+A_8 = 0.96). So the frame_pin field can only output frames in one fixed relation to the polygon's mirror axes, as the
+mirror law of 4.1 predicts; it cannot follow a change of body-frame convention.
 
 ## 6. Final comparison
 
