@@ -9,7 +9,7 @@ import re
 import sys
 from collections import OrderedDict, defaultdict
 
-KEYS = ("ne_med", "ne_img_med", "acc5", "axis_med", "R_n", "peak_k", "coverage", "eff_modes")
+KEYS = ("medoid", "ne_med", "axis_med", "R_n", "peak_k", "coverage", "eff_modes", "ring_peak_k", "ring_flatness")
 
 
 def parse(paths):
@@ -35,6 +35,10 @@ def parse(paths):
                 rec["spectrum"] = [float(x) for x in spec.group(1).split()] if spec else []
                 runs.setdefault(name, OrderedDict())[m.group(2)] = rec
                 continue
+            m = re.match(r"^\s+(pyr\d+|prism\d+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*$", line)
+            if m and current in runs and m.group(1) in runs[current]:
+                runs[current][m.group(1)]["medoid"] = float(m.group(2))     # final evaluation: medoid median error
+                continue
             m = re.search(r"NGON_TEMPERATURE (\S+) (.*)$", line)
             if m:
                 temps[current].append((m.group(1), [float(x) for x in m.group(2).split()]))
@@ -52,7 +56,7 @@ def table(runs, key):
         cells = []
         for s in shapes:
             v = r.get(s, {}).get(key)
-            cells.append("—" if v is None else (f"{int(v)}" if key == "peak_k" else f"{v:.2f}"))
+            cells.append("—" if v is None else (f"{int(v)}" if key.endswith("peak_k") else f"{v:.2f}"))
         out.append(f"| {name} | " + " | ".join(cells) + " |")
     return "\n".join(out)
 

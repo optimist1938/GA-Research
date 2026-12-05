@@ -1,0 +1,39 @@
+==== RUN ngon_ood_wd8_e12_s0 (watchdog 50 min)
+Median rotation error 6.760319232940674, acc@15 0.8273, acc@30 0.9945 (96s)
+Class-mean median rotation error 7.8804603164846245
+Median rotation error 4.543196201324463, acc@15 0.8882, acc@30 1.0000 (39s)
+Class-mean median rotation error 6.787842934781855
+Median rotation error 3.941336154937744, acc@15 0.8827, acc@30 1.0000 (37s)
+Class-mean median rotation error 6.706435788761485
+Median rotation error 3.373457908630371, acc@15 0.9191, acc@30 1.0000 (39s)
+Class-mean median rotation error 5.3335552486506375
+Median rotation error 3.5758790969848633, acc@15 0.8818, acc@30 1.0000 (39s)
+Class-mean median rotation error 6.159320040182634
+NGON_CHECKPOINT /kaggle/working/ngon_ood_wd8_e12_s0.final.pth
+NGON shape=pyr3 n=3 split=in images=100 S=32 ne_med=57.97 ne_img_med=57.88 acc5=0.008 axis_med=45.58 R_n=0.340 peak_k=3 coverage=0.977 eff_modes=0.965 noise=0.16 R_1..16=[0.17 0.17 0.34 0.17 0.17 0.33 0.16 0.18 0.15 0.14 0.16 0.17 0.15 0.15 0.15 0.15] ring_peak_k=3 ring_flatness=0.000 ring_F_1..=[0.02 0.02 0.77 0.02 0.01 0.44 0.01 0.01 0.07 0.00 0.00 0.02 0.00 0.00 0.03 0.00] t=1s
+NGON shape=pyr4 n=4 split=in images=100 S=32 ne_med=52.91 ne_img_med=51.86 acc5=0.011 axis_med=37.29 R_n=0.376 peak_k=4 coverage=0.965 eff_modes=0.950 noise=0.16 R_1..16=[0.16 0.17 0.16 0.38 0.15 0.16 0.16 0.32 0.15 0.15 0.15 0.15 0.17 0.16 0.16 0.17] ring_peak_k=4 ring_flatness=0.000 ring_F_1..=[0.02 0.02 0.01 0.70 0.01 0.01 0.01 0.19 0.00 0.00 0.00 0.02 0.00 0.00 0.00 0.00] t=2s
+NGON shape=pyr5 n=5 split=in images=100 S=32 ne_med=27.87 ne_img_med=37.63 acc5=0.007 axis_med=25.32 R_n=0.264 peak_k=5 coverage=0.894 eff_modes=0.932 noise=0.16 R_1..16=[0.16 0.17 0.17 0.14 0.26 0.17 0.14 0.16 0.15 0.17 0.16 0.16 0.16 0.16 0.16 0.16] ring_peak_k=5 ring_flatness=0.000 ring_F_1..=[0.01 0.02 0.02 0.01 0.57 0.01 0.01 0.01 0.00 0.03 0.00 0.00 0.00 0.00 0.02 0.00] t=2s
+NGON shape=pyr6 n=6 split=in images=100 S=32 ne_med=27.23 ne_img_med=37.02 acc5=0.009 axis_med=25.99 R_n=0.333 peak_k=6 coverage=0.913 eff_modes=0.925 noise=0.16 R_1..16=[0.15 0.16 0.15 0.16 0.16 0.33 0.16 0.16 0.16 0.16 0.16 0.18 0.15 0.16 0.15 0.16] ring_peak_k=6 ring_flatness=0.002 ring_F_1..=[0.01 0.01 0.01 0.01 0.01 0.50 0.01 0.01 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00] t=3s
+NGON shape=pyr7 n=7 split=interp images=100 S=32 ne_med=28.25 ne_img_med=29.03 acc5=0.006 axis_med=21.22 R_n=0.155 peak_k=6 coverage=0.869 eff_modes=0.911 noise=0.16 R_1..16=[0.15 0.16 0.16 0.15 0.16 0.20 0.16 0.16 0.16 0.16 0.16 0.16 0.16 0.16 0.16 0.14] ring_peak_k=6 ring_flatness=0.483 ring_F_1..=[0.01 0.02 0.01 0.02 0.01 0.15 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00] t=3s
+NGON shape=pyr8 n=8 split=in images=100 S=32 ne_med=25.12 ne_img_med=24.83 acc5=0.007 axis_med=19.99 R_n=0.161 peak_k=3 coverage=0.935 eff_modes=0.897 noise=0.16 R_1..16=[0.15 0.16 0.17 0.15 0.16 0.16 0.15 0.16 0.15 0.16 0.16 0.15 0.16 0.16 0.15 0.16] ring_peak_k=2 ring_flatness=0.847 ring_F_1..=[0.01 0.02 0.01 0.01 0.01 0.01 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00] t=4s
+NGON shape=pyr9 n=9 split=extrap images=100 S=32 ne_med=23.17 ne_img_med=23.26 acc5=0.010 axis_med=19.22 R_n=0.157 peak_k=6 coverage=0.886 eff_modes=0.877 noise=0.16 R_1..16=[0.16 0.16 0.15 0.16 0.17 0.18 0.15 0.16 0.16 0.15 0.16 0.15 0.15 0.16 0.15 0.16] ring_peak_k=6 ring_flatness=0.847 ring_F_1..=[0.00 0.01 0.01 0.01 0.01 0.01 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00] t=5s
+NGON shape=pyr10 n=10 split=extrap images=100 S=32 ne_med=23.10 ne_img_med=23.58 acc5=0.007 axis_med=20.12 R_n=0.157 peak_k=16 coverage=0.839 eff_modes=0.860 noise=0.16 R_1..16=[0.14 0.16 0.15 0.17 0.15 0.16 0.16 0.16 0.16 0.16 0.16 0.16 0.16 0.16 0.15 0.17] ring_peak_k=2 ring_flatness=0.875 ring_F_1..=[0.01 0.01 0.01 0.01 0.01 0.01 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00] t=5s
+NGON shape=pyr11 n=11 split=extrap images=100 S=32 ne_med=22.33 ne_img_med=22.40 acc5=0.012 axis_med=19.75 R_n=0.155 peak_k=16 coverage=0.790 eff_modes=0.842 noise=0.16 R_1..16=[0.15 0.16 0.15 0.16 0.16 0.15 0.16 0.17 0.16 0.16 0.16 0.16 0.16 0.15 0.15 0.17] ring_peak_k=4 ring_flatness=0.847 ring_F_1..=[0.01 0.01 0.01 0.02 0.01 0.01 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00] t=6s
+NGON shape=pyr12 n=12 split=extrap images=100 S=32 ne_med=22.17 ne_img_med=22.23 acc5=0.009 axis_med=20.17 R_n=0.160 peak_k=4 coverage=0.759 eff_modes=0.825 noise=0.16 R_1..16=[0.16 0.16 0.17 0.17 0.15 0.16 0.15 0.15 0.16 0.16 0.17 0.16 0.14 0.16 0.15 0.14] ring_peak_k=2 ring_flatness=0.863 ring_F_1..=[0.01 0.01 0.01 0.01 0.01 0.01 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00] t=6s
+NGON shape=pyr13 n=13 split=extrap images=100 S=32 ne_med=21.66 ne_img_med=21.90 acc5=0.016 axis_med=20.01 R_n=0.161 peak_k=14 coverage=0.725 eff_modes=0.814 noise=0.16 R_1..16=[0.14 0.16 0.16 0.15 0.16 0.15 0.15 0.16 0.15 0.15 0.15 0.16 0.16 0.16 0.15 0.14] ring_peak_k=4 ring_flatness=0.872 ring_F_1..=[0.01 0.01 0.01 0.01 0.01 0.01 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00 0.00] t=7s
+NGON_DONE shapes=11 samples=32 kind=wignerd wall=7s -> /kaggle/working/ngon_ood_wd8_e12_s0.ngon.npz
+Final evaluation with 8 samples per image: median rotation error 3.5758790969848633, acc@15 0.8818181818181818, acc@30 1.0
+Class-averaged (macro): mean of per-class medians 6.159320040182634, acc@15 0.8818181818181817, acc@30 1.0
+        pyr3     0.84    1.000    1.000
+        pyr4     1.18    1.000    1.000
+        pyr5     1.33    1.000    1.000
+        pyr6     1.33    1.000    1.000
+        pyr7    22.28    0.030    1.000
+        pyr8     4.31    0.920    1.000
+        pyr9     7.79    0.860    1.000
+       pyr10     8.04    0.900    1.000
+       pyr11     5.26    0.990    1.000
+       pyr12     9.30    1.000    1.000
+       pyr13     6.09    1.000    1.000
+==== DONE ngon_ood_wd8_e12_s0 rc=0 wall=9.1 min
+==== RUN ngon_ood_dit_e12_s0 (watchdog 110 min)
