@@ -590,6 +590,10 @@ class FlowConfig:
     dit_blocks: int = 4
     dit_heads: int = 4
     dit_mlp_ratio: float = 4.0
+    # --vector_field dit_geobias: the fixed gain s of its attention bias s * cos(angle(R d_h, x_j)) (models/dit_geobias.py).
+    # exp(s cos) weights spherical-harmonic degree l by about exp(-l(l+1) / (2 s)), so s sets the angular bandwidth
+    # (degrees up to about sqrt(2 s) pass): 30 (the default, the hsym / psym runs) passes l <~ 8; l = 13 needs s ~ 100+.
+    dit_geobias_scale: float = 30.0
     # 0: DiT sees the pose as its rotation matrix. L > 0: as the Wigner-D matrices D^l(R), l = 1..L (no symmetry
     # constraint): isolates the harmonic pose description of --vector_field so3fourier from its equivariance.
     dit_pose_lmax: int = 0
