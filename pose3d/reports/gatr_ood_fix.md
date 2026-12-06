@@ -557,7 +557,12 @@ Batch T (same screening protocol as 6.8, commit `d4ae340e47`, 2xT4):
 |---|---|---|
 | T3 | `--backbone_lr_mult 0.1`: the pretrained ResNet trains at a tenth of the learning rate | **collapsed**: 22.51 / 14.76 / 10.08 / 7.79 deg on pyr4 / 6 / 9 / 12, loss 3.32, 2.38, 2.37, 2.35, 2.35 |
 | C1 | matched DiT s = 120 + `--backbone_lr_mult 0.1` (required by rule 5.1.6: the change is not GATr-specific) | stopped (deleted) after T3 collapsed: a control for a failed change carries no information |
-| T1 | `--gatr_attention cosvec`: the cosine direction is the vector part of one channel, so the gain equals s exactly (ruled fair by the user) | running |
+| T1 | `--gatr_attention cosvec`: the cosine direction is the vector part of one channel, so the gain equals s exactly (ruled fair by the user) | **collapsed**: 22.54 / 15.03 / 10.12 / 7.74 deg on pyr4 / 6 / 9 / 12, A_n about 0, loss 3.14, 2.40, 2.39, 2.37, 2.36 |
+
+
+T1 rules out the low effective gain of `cosdir` as the cause on its own: with the gain fixed at exactly s = 120 (the same
+as the DiT control C0, which leaves the plateau in epoch 4 and reaches 0.5-0.7 deg) GATr is still at the guessing level
+after 5 epochs. A3 (A1 + `cosvec`) is therefore not launched. Single seed.
 
 ## 7. Independent fairness audit
 
