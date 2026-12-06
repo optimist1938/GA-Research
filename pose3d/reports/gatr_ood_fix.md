@@ -55,6 +55,7 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
   median at epoch 4 is 2.51 deg (pyr4 / 5 / 6: 2.74 / 2.72 / 2.13; ring guess 22.5 / 18 / 15). As predicted by Fable
   before the result (training-set gain 0.60): pyr3 is not needed; what H1 lacks is a training set dominated by
   orders whose turn pays off. Final numbers at ~13:15 UTC.
+* 12:06 UTC: **R1-MS null** (6.6): multi-scale heads with movable temperatures stay at the ring guess on pyr4..13.
 * 11:22 UTC: launched **R1-MS** (6.6): multi-scale heads (start 5..120) + lr x10 on the temperatures, dev run on
   pyr4..13, RTX, ETA ~45 min once running.
 
@@ -460,6 +461,21 @@ same kind of design choice as the existing fixed start 120.
 Dev protocol (fixed before the run, section 6.5): train pyr4..13, 4,000 views per shape, 10 epochs, seed 0; evaluate
 only pyr4, 6, 9, 12. Success = leaves the ring guess (pooled validation ~11 deg) and the dev orders reach < 2 deg.
 Kernel `grig0ryz/gatr-hirr-r1-multiscale` (RTX, snapshot b05a54c3e6), launched 11:22 UTC, ETA ~45 min once running.
+
+**Result (null).** Kernel `avgurpetrovich/gatr-hirr-r1-multiscale-b` (re-pushed from account5 after 17 min in the queue;
+the queued copy was deleted), RTX, ~2 min per epoch. Validation median per epoch 12.6, 11.9, 12.0, 11.7, 11.6, 11.7
+(epochs 2..10, every 2nd; ring guess ~11): flat. Dev orders, 32 samples:
+
+| | pyr4 | pyr6 | pyr9 | pyr12 |
+|---|---|---|---|---|
+| ring guess 90/n | 22.5 | 15.0 | 10.0 | 7.5 |
+| nearest-equivalent median, R1-MS | 22.42 | 14.95 | 9.99 | 7.70 |
+| A_n (phase-aligned n-fold strength) | 0.00 | 0.00 | -0.01 | -0.02 |
+
+Learned temperatures at the end (per block, head 0..7): block 0 5.2 7.9 13.3 19.5 25.1 42.5 46.0 83.0; block 1 6.1 ...
+122.4; block 2 9.0 ... 106.0; block 3 5.7 ... 104.4. With lr x10 the temperatures did move (the sharp heads fell from
+120 to 83-122, middle heads drifted), and wide heads existed from the start, yet the model stays at the ring guess.
+**Wider attention alone does not fix the stall**; the locality of attention is not sufficient as an explanation.
 
 ## 7. Independent fairness audit
 
