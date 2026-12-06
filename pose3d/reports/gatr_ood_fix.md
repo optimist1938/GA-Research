@@ -365,6 +365,75 @@ from the F1 checkpoint (needs a weights-only load flag), ~50 min; E4 GATr field 
 DiT s120 high-irreps checkpoint (needs a partial load), ~35-50 min. E3 and E4 are diagnostics, never reported results.
 
 
+### 6.5 Fourth Fable analysis: the stalled encoder is a position code (measured on the H1, F1 and DiT checkpoints)
+
+Scripts: session scratchpad `fable4/` (`tok.py`, `dissect.py`, `poscode.py`, `poscode2.py`, `amp.py`, `attn.py`,
+`axisonly.py`, `fmgain.py`); CPU, the real models and the real `ngon_bottom` test renders. "Content" = the 64 scalar
+channels of a sphere-cloud token (the lifted ResNet features); "e3 token" = the constant optical-axis token.
+
+**Measurements.**
+
+| quantity | ImageNet init | **H1 (stalled)** | F1 (learned) | DiT-geobias s120 (learned) |
+|---|---|---|---|---|
+| ResNet feature map: image-to-image std / mean magnitude | 1.21 | **0.064** | 0.53 | 1.06 |
+| token content: image-to-image std / mean, pyr4 .. pyr13 | 0.66 .. 0.35 | **0.040 .. 0.003** | 0.23 .. 0.04 | 0.74 .. 0.22 |
+| share of the image-mean content explained by the angle to e3 alone (R^2) | 0.78 | **0.97** | 0.97 | 0.13 |
+| velocity change when the image is swapped, t = 0.9 (\|v\| ~ 1.6-2.1) | | **0.02** | 2.40 | |
+| flow loss: real tokens / content replaced by its mean over images / content zeroed / content shuffled over positions | | **2.508 / 2.508 / 6.13 / 6.38** | 2.15 / 2.78 / 5.68 / 6.72 | |
+| attention of the pose token on the e3 token | | <= 0.01 in 30 of 32 heads | same | |
+
+1. In H1 the ResNet output no longer depends on the image (0.064 vs 1.21 at the start and 1.06 in DiT). Replacing every
+   token's content by its average over images leaves the loss unchanged (2.508), while removing or spatially shuffling
+   that image-independent pattern destroys the flow (6.1-6.4, worse than an untrained field). The pattern is a function
+   of the token's angle to the camera axis (R^2 0.97). **The GATr field has turned the image encoder into a position
+   code** ("how far from e3 is this token"), and the image itself was squeezed out as noise on that code. F1 carries
+   the same code (R^2 0.97, loss 2.78 = the plateau when the image is averaged out) but kept part of the image (0.53).
+2. Why GATr needs it and DiT does not. The flow must first find the camera axis in the object's frame. DiT gets the
+   pose and every x_j in camera coordinates through linear layers. In GATr-cos the cosine term (inverse temperature ~110)
+   ties every pose head to the cloud tokens around its own direction R d_h; the e3 token gets <= 1 % attention, and a
+   cloud token carries no scalar saying where it sits relative to e3. Field-only CPU test with **no image content at
+   all** (flow loss after 400 steps of 64 samples; 2.31 = "axis known, turn uniform"): plain field 3.44; plain field with
+   a position code cos(k theta) written into the content 2.83; field with the invariants given directly
+   (`--gatr_axis_scalars 8`, below) **2.50**. So the code is what makes the axis easy, and the encoder is the only place
+   the plain model can put it.
+3. Why the order set decides. Flow-matching loss at the plateau minus the optimum, per order (Monte Carlo of the exact
+   posterior, `fmgain.py`; plateau 2.31 for every n, matching the logged 2.32-2.33): n = 3: 0.96, 4: 0.73, 5: 0.59,
+   6: 0.49, 8: 0.36, 10: 0.28, 13: 0.22; for n >= 8 almost all of it sits at flow times t > 0.8. Mean over the training
+   set: F1 {3,4,5,6,8} 0.63, dev {3,4,5,6} 0.69, E1a {4,5,6} 0.60, **H1 {4..13} 0.39**. The turn signal competes with the
+   pressure that cleans the position code; with 0.6-0.7 it wins (F1, G1), with 0.39 it loses (H1, G4). In H1 the
+   residual image content (0.3-4 %) is not read usefully: amplifying it 10-30x raises the loss for every order.
+   Prediction made before E1a returned: E1a (0.60) leaves the plateau; pyr3 is not special beyond its larger gain.
+4. Not the cause: attention collapse (H1 and F1 have the same attention pattern: 2 of 8 block-1 heads self-only, the rest
+   on 5-40 cloud tokens), the temperatures (101-117 in both), the token's information (a linear read-out of
+   exp(i n phi) from the n-th azimuthal harmonic of the content has R^2 >= 0.99 even in H1; the signal is there at 1 %
+   amplitude). Hypothesis B of 6.4 is half right: the 120-nat cosine term does matter, but through the e3 token being
+   unreachable, not through small gradients (Adam removes gradient scale).
+
+**Fix (GATr-specific, exactly equivariant, no symmetry information): `--gatr_axis_scalars K`.** Every cloud token gets
+cos(k theta_j), k = 1..K, where theta_j is the angle between its direction x_j and the e3 token; the pose token gets
+<R e_i, e3>, i = 1..3 (R e_i = the i-th object axis in the camera frame). These are inner products of vectors the field
+already receives; they are unchanged when the cloud, the e3 token and the pose are turned together. The encoder is
+then free of the position-code job. Reserve options, implemented and probed but not the first choice:
+`--gatr_time_embed K` (sin / cos(pi k t) of the flow time t, k = 1..K, on every token; the plain field sees t as one raw
+scalar while the high-order signal lives at t > 0.8), `--gatr_content_gate` (content times a zero-initialised gate per
+channel and flow time, DiT's adaLN-Zero) and `--gatr_pooled_context` (mean content to every token, DiT's pooled context).
+
+Equivariance probe (`scripts/gatr_field_probe.py`, field error; `cos` + `frame_both` + the flag):
+
+| flag | field err |
+|---|---|
+| none (F1 / H1 configuration) | 6.4e-05 |
+| `--gatr_axis_scalars 8` | 4.7e-05 |
+| `--gatr_axis_scalars 8 --gatr_time_embed 8` | 2.3e-05 |
+| `--gatr_time_embed 8` | 3.6e-05 |
+| `--gatr_content_gate` | 2.3e-05 |
+| `--gatr_pooled_context` | 4.1e-05 |
+| all four | 1.6e-05 |
+| DiT-geobias (reference, not equivariant by design) | 61 |
+
+What is not shown yet: that the fix makes the real run leave the plateau (GPU, next batch), and that it holds in the
+tilted regimes.
+
 ## 7. Independent fairness audit
 
 (not started)
