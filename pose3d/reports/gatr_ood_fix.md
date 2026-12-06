@@ -485,7 +485,11 @@ Learned temperatures at the end (per block, head 0..7): block 0 5.2 7.9 13.3 19.
 
 `elizavetak0zlova/gatr-hirr-r2-gate-t4x2`, launched 13:12 UTC 2026-12-06: GATr-cos + `frame_both` + `--gatr_content_gate`
 (the image content enters through a gate that starts at zero, the analogue of DiT's adaLN-Zero), dev protocol of section
-6.6, full 10 epochs, DDP over 2xT4. Result pending.
+6.6, full 10 epochs, DDP over 2xT4.
+
+Result: **collapsed** after all 10 epochs. Dev median 22.36 / 14.99 / 10.09 / 7.66 deg (pyr4 / 6 / 9 / 12; guessing
+level 22.5 / 15 / 10 / 7.5); train loss 3.27, 2.37, 2.36, 2.35, 2.34, 2.34, 2.33, 2.32, 2.33, 2.33. The gate alone does
+not lift the plateau even with twice the screening length.
 
 ### 6.8 Screening batch S1-S4 + C0 (designed by Fable, 2xT4, launched 14:10 UTC 2026-12-06, commit `a187cc18fa`)
 
