@@ -6,7 +6,7 @@ s = 120) everywhere, fairly. This report covers the two 3D benchmarks of that ma
 current GATr configuration. OOD-L and the high-irreps bottom view are effectively 2D (only the turn about a known axis
 varies) and are covered in `gatr_ood_fix.md`.
 
-Status: **runs in progress** (see section 4). SYMSOL GATr done; SYMSOL DiT and tilt30 running.
+Status: SYMSOL I pair done (cosine schedule, section 4.1); tilt30 running (section 3).
 
 ## 1. Models
 
@@ -46,7 +46,7 @@ against `gatr-ood-fix`):
 | run | kernel | code | accelerator | started | ETA at launch |
 |---|---|---|---|---|---|
 | SYMSOL GATr | `saudic/umx3d-symsol-gatr-t4x2-b` | `140c2ed` | 2xT4 | 14:09 UTC, **done** before 16:35 (epoch ~2 min after a 20 min first epoch) | ~4.5 h |
-| SYMSOL DiT | `alexgvr1027/umx3d-symsol-dit-t4x2-f` | `141e65e` (= `140c2ed` + report) | 2xT4 | running by 16:35 UTC | ~3.5 h |
+| SYMSOL DiT | `alexgvr1027/umx3d-symsol-dit-t4x2-f` | `141e65e` (= `140c2ed` + report) | 2xT4 | ~16:30 UTC, **done** by 19:09 (~6 min per epoch) | ~3.5 h |
 | tilt30 GATr | `stefanychaik/umx3d-tilt30-gatr-t4x2` (+ a resume session) | `f8c7332` | 2xT4 | 13:51 UTC | ~16 h over two sessions |
 | tilt30 DiT | `stefanychaik/umx3d-tilt30-dit-t4x2-b` (+ a resume session) | `140c2ed` | 2xT4 | 14:09 UTC | ~16 h over two sessions |
 
@@ -88,7 +88,7 @@ views per shape. Overall = pooled over the 25,000 test images; class mean = mean
 | model | tet | cube | icosa | cone | cyl | overall | class mean | acc@15 |
 |---|---|---|---|---|---|---|---|---|
 | **GATr-cos + `frame_both`** (`saudic/umx3d-symsol-gatr-t4x2-b`) | 1.45 | 2.63 | 18.97 | 0.72 | 1.05 | **1.48** | 4.97 | 0.841 |
-| DiT-geobias s120 (`alexgvr1027/umx3d-symsol-dit-t4x2-f`) | running | | | | | | | |
+| DiT-geobias s120 (`alexgvr1027/umx3d-symsol-dit-t4x2-f`) | 3.35 | 5.69 | **6.58** | 0.91 | 1.28 | 2.11 | **3.56** | 0.850 |
 | *reference:* **GATr-cos, old `frame` encoding, step lr (x0.1 at epoch 30), 4xL4** (`stefanychaik/symsol-gatr-spherecloud-cosdir-h8-step30`, best existing GATr-cos result) | 1.54 | 2.48 | 2.23 | 0.69 | 0.92 | 1.29 | 1.57 | 0.954 |
 | *reference:* GATr-cos, old `frame` encoding, 4xL4 cosine lr (champion, `USAGE.md`) | 3.17 | 16.52 | 13.79 | 0.69 | 1.12 | 3.08 | 7.06 | 0.766 |
 | *reference:* DiT-geobias **s30**, step lr, 4xL4 (`stefanychaik/...-step30-l4x4`) | 3.04 | 3.37 | 4.46 | 0.74 | 0.86 | 1.33 | 2.49 | 0.863 |
@@ -100,6 +100,18 @@ GATr-cos + `frame_both` validation median per shape (1 sample, every 10 epochs; 
 epoch 10: 4.06, 8.48, 31.05, 2.95, 2.04; epoch 20: 2.88, 2.91, 30.97, 1.88, 1.34; epoch 30: 1.62, 2.53, 27.70, 0.97,
 0.92; epoch 40: 1.22, 1.49, 16.62, 0.83, 0.81. The icosahedron leaves its plateau (~31 deg) only after epoch 30 and is
 still falling at the end of the schedule.
+
+DiT-geobias s120 validation median per shape (1 sample; tet, cube, icosa, cone, cyl): epoch 10: 25.74, 14.59,
+20.36, 4.41, 3.88; epoch 20: 5.28, 4.34, 5.46, 1.94, 1.58; epoch 30: 3.31, 2.95, 4.63, 1.33, 1.08; epoch 40: 2.42, 2.44,
+3.84, 1.06, 0.88.
+
+**GATr vs DiT on the same recipe, data, schedule (cosine), seed and hardware (single seed each):** GATr-cos +
+`frame_both` is better on four of the five shapes (tet 1.45 vs 3.35, cube 2.63 vs 5.69, cone 0.72 vs 0.91, cyl 1.05 vs
+1.28) and on the pooled median (1.48 vs 2.11), but far worse on the icosahedron (18.97 vs 6.58), so its class mean is
+worse (4.97 vs 3.56). By the goal of this project ("at least as good as the best DiT on every benchmark") GATr does
+**not** yet meet the bar on SYMSOL I: the icosahedron fails. With one seed per model the per-shape margins on tet, cube
+and cylinder (1.9, 3.1 and 0.2 deg) are not established as real; the icosahedron gap (12 deg) is too large to be noise
+alone, but it hangs on when the plateau breaks (section 4.2).
 
 ### 4.2 Why the icosahedron differs: the learning-rate schedule
 
