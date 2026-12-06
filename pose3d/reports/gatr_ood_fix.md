@@ -437,10 +437,6 @@ Equivariance probe (`scripts/gatr_field_probe.py`, field error; `cos` + `frame_b
 What is not shown yet: that the fix makes the real run leave the plateau (GPU, next batch), and that it holds in the
 tilted regimes.
 
-## 7. Independent fairness audit
-
-(not started)
-
 ### 6.6 R1-MS: multi-scale attention heads with a movable temperature (dev run)
 
 Chosen by the user (from an outside review of the full report) as the first structural attempt; it targets the
@@ -460,3 +456,7 @@ same kind of design choice as the existing fixed start 120.
 Dev protocol (fixed before the run, section 6.5): train pyr4..13, 4,000 views per shape, 10 epochs, seed 0; evaluate
 only pyr4, 6, 9, 12. Success = leaves the ring guess (pooled validation ~11 deg) and the dev orders reach < 2 deg.
 Kernel `grig0ryz/gatr-hirr-r1-multiscale` (RTX, snapshot b05a54c3e6), launched 11:22 UTC, ETA ~45 min once running.
+
+## 7. Independent fairness audit
+
+(not started)
