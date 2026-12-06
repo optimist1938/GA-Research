@@ -1,6 +1,6 @@
 # Universal GATr: one configuration for every benchmark (plan)
 
-Status: **plan only, nothing launched** (written 2026-12-06, 19:45 UTC, branch `gatr-ood-fix`, uncommitted).
+Status: **plan only, nothing launched** (written 2026-12-06, 19:20 UTC, branch `gatr-ood-fix`).
 Goal (user): start from the 2026-11-15 GATr-cos SYMSOL I run and reach one GATr configuration (same parameter count and
 settings) that is at least as good as the best DiT (DiT-geobias) on every benchmark we have, fairly (`CLAUDE.md`
 section 5).
@@ -28,7 +28,7 @@ Terms used below:
   s0 30 / cap 100, `frame`, nside 4 / grid 7, AdamW 1e-4 (sqrt scaling, global batch 64), `--lr_schedule step
   --lr_step_epochs 30`, 40 epochs.
 
-## 0. New facts read from the pool at 19:10-19:30 UTC (not yet in the other reports)
+## 0. New facts read from the pool at 19:10-19:20 UTC
 
 | run | kernel | result |
 |---|---|---|
@@ -151,18 +151,18 @@ python scripts/make_ngon_kernel.py OUT.ipynb --commit <10-char commit> --accel t
 | C2 | model `dit` with `--dit_dim 21 --dit_heads 8 --dit_blocks 4 --dit_mlp_ratio 4 --dit_geobias_scale 30 --lr_schedule step --lr_step_epochs 8 --symsol_train_views 4000` | matched DiT under the new schedule (positive control) | 4.8 h (0.4 h) |
 
 Stage A total: about 12 GPU-h on 2xT4, about 1.6 h on RTX. Already covered: T1 (`cosvec`, s0 120, cosine), C0 (DiT
-s 120, cosine), C1 (DiT + backbone lr x0.1; its GATr twin T3 collapsed, so C1 is now moot).
+s 120, cosine). C1 (DiT + backbone lr x0.1) was stopped after its GATr twin T3 collapsed.
 
 ### Stage B: the matrix with the frozen pair (one GATr run + one DiT run per row, seed 0)
 
 | # | benchmark | generator and job | ETA GATr / DiT on 2xT4 | ETA each on RTX | covered elsewhere |
 |---|---|---|---|---|---|
-| B1 | SYMSOL I 10 %, 40 ep | `scripts/make_matrix_kernel.py` (branch `gatr-universal-matrix`) `--job NAME=gatr_both:symsol1:0:"--lr_schedule step --lr_step_epochs 30"` and `dit_s120:symsol1:0:"--dit_geobias_scale 30 --lr_schedule step --lr_step_epochs 30"`; for strict U add `--dircloud_nside 8 --dircloud_grid 14` (and `--gatr_cos_scale 30 --gatr_cos_max 100` is already the default there) | nside 4: 2.4 h / 2.6 h; nside 8: about 6 h / 11.5 h (two sessions) | nside 8: about 1.3 h | **sibling session**: its proposed step-30 pair is U at nside 4 if its DiT runs at s 30 instead of 120 (ask it to switch or add). Only the nside 8 pair is new here |
+| B1 | SYMSOL I 10 %, 40 ep | `scripts/make_matrix_kernel.py` (branch `gatr-universal-matrix`) `--job NAME=gatr_both:symsol1:0:"--lr_schedule step --lr_step_epochs 30"` and `dit_s120:symsol1:0:"--dit_geobias_scale 30 --lr_schedule step --lr_step_epochs 30"`; for strict U add `--dircloud_nside 8 --dircloud_grid 14` to both (s0 30 / cap 100 is already that recipe's default) | nside 4: 2.4 h / 2.6 h; nside 8: about 6 h / 11.5 h (two sessions) | nside 8: about 1.3 h | **sibling session**: its proposed step-30 pair is U at nside 4 if its DiT runs at s 30 instead of 120 (ask it to switch or add). Only the nside 8 pair is new here |
 | B2 | OOD-L, 12 ep | `make_ngon_kernel.py` default split, `--run 'u_oodl_gatr:cos:12:0:150:--pin_pose_encoding frame_both --gatr_cos_scale 30 --gatr_cos_max 100 --lr_schedule step --lr_step_epochs 9'`, `--run 'u_oodl_dit:dit:12:0:150:--dit_dim 21 --dit_heads 8 --dit_blocks 4 --dit_mlp_ratio 4 --dit_geobias_scale 30 --lr_schedule step --lr_step_epochs 9'`; large DiT: the same without the four size flags | 3.4 h / 7.3 h (large DiT about 7.5 h) | 0.65 h | none |
-| B3 | High-irreps bottom, 10 ep, full | `scripts/make_hirr_kernel.py --job u_hirrb_gatr=gatr_cos:bottom:0:"--pin_pose_encoding frame_both --gatr_cos_scale 30 --gatr_cos_max 100 --lr_schedule step --lr_step_epochs 8"` and `u_hirrb_dit=dit_s30:bottom:0:"--lr_schedule step --lr_step_epochs 8"` (RTX only; includes `scripts/hirr_eval.py`) | 5.3 h / 12 h (two sessions, via `make_matrix_kernel.py`-style segments) | 1.0 h | none. **Run only if stage A passes** |
+| B3 | High-irreps bottom, 10 ep, full | `scripts/make_hirr_kernel.py --job u_hirrb_gatr=gatr_cos:bottom:0:"--pin_pose_encoding frame_both --gatr_cos_scale 30 --gatr_cos_max 100 --lr_schedule step --lr_step_epochs 8"` and `u_hirrb_dit=dit_s30:bottom:0:"--lr_schedule step --lr_step_epochs 8"` (RTX only; includes `scripts/hirr_eval.py`) | 5.3 h / 12 h (the generator asserts an RTX card; a T4 run would need a T4 variant with `--segment_hours` / `--resume_from`) | 1.0 h | none. **Run only if stage A passes** |
 | B4 | High-irreps tilt30, 10 ep | `make_matrix_kernel.py --job NAME=gatr_both:tilt30:0:"--gatr_cos_scale 30 --gatr_cos_max 100 --lr_schedule step --lr_step_epochs 8"`, `dit_s120:tilt30:0:"--dit_geobias_scale 30 --lr_schedule step --lr_step_epochs 8"` | 6.5 h / 14.5 h (two sessions) | 1.2 h | **sibling session** runs the cosine, s 120 pair now (about 32 GPU-h). Wait for it: if both are at the guess level (as on tilt60), tilt30 cannot rank models and B4 is not run as is |
 | B5 | OOD equivariance, 40 ep | first merge `origin/equivariance-benchmark` (13 files: `symsol_roll.py`, `polar_front.py`, trainer hooks) and rerun the tests and the probe; `scripts/make_eqb_kernel.py --arms gatr_cos@0,dit_geobias@0 --theta 30 --epochs 40 --extra "--lr_schedule step --lr_step_epochs 30"` with per-arm additions (`--pin_pose_encoding frame_both` for GATr; the four size flags for DiT: the generator's `--extra` applies to every arm, so two kernels) | about 2.5 h / 5 h (no T4 measurement; estimate) | 0.7 h / 0.45 h (measured) | none |
-| B6 | Rolled Pascal 10 %, disc aperture, roll arm, 40 ep | `scripts/make_sym_kernel.py --kind train --arm roll --aperture disc --accel t4x2`; add two recipes to `scripts/sym_recipes.py` first (`gatr_u`: the `gatr_cos` recipe with 8 + 32 channels and the U flags; `dit_geobias_u`: `--model clifford_flow --vector_field dit_geobias` + size flags + spherecloud tokens), since the existing `dit` recipe is the plain `dit_flow` | about 6.5 h / 12 h (two sessions) at nside 8; about 2.5 h / 3.5 h at nside 4 | not offered by the generator (T4x2 or 4xL4 at twice the quota rate) | none |
+| B6 | Rolled Pascal 10 %, disc aperture, roll arm, 40 ep | `scripts/make_sym_kernel.py --kind train --arm roll --aperture disc --accel t4x2`; add two recipes to `scripts/sym_recipes.py` first (`gatr_u`: the `gatr_cos` recipe with 8 + 32 channels and the U flags; `dit_geobias_u`: `--model clifford_flow --vector_field dit_geobias` + size flags + spherecloud tokens), since the existing `dit` recipe is the plain `dit_flow` | estimates: about 6.5 h / 12 h (two sessions) at nside 8; about 2.5 h / 3.5 h at nside 4 | not offered by the generator (T4x2 or 4xL4 at twice the quota rate) | none |
 
 GPU-hours (quota-hours; 2xT4 and RTX both count 1 per wall-clock hour):
 
@@ -178,13 +178,13 @@ GPU-hours (quota-hours; 2xT4 and RTX both count 1 per wall-clock hour):
 | **total, seed 0** | **about 30** | **about 112** |
 | second seed for every cell whose gap is inside noise (estimate: half the cells) | +15 | +55 |
 
-Pool: 345 GPU-h spare until 2026-12-12 (14 of 15 accounts reachable); five kernels running now (T1, C0, C1 and the
-sibling's two tilt30 runs, which will use about 32 h). The plan fits with a wide margin; prefer RTX for every DiT run
+Pool: 345 GPU-h spare until 2026-12-12 (14 of 15 accounts reachable); kernels running now: T1, C0 and the sibling's two
+tilt30 runs (about 32 h in total). The plan fits with a wide margin; prefer RTX for every DiT run
 (DiT is 2.4 times slower than GATr on T4), with the 15-minute re-push and 40-minute downgrade rules of `CLAUDE.md`.
 
 Priority order:
 
-1. Read T1 (about 20:15-20:30 UTC), C0, C1. No cost.
+1. Read T1 (about 20:15-20:30 UTC) and the end of C0. No cost.
 2. Stage A (A1, A2, C2; A3 by the T1 rule). Cheapest falsifier of the whole universal claim.
 3. B1: the sibling's step-30 pair at nside 4 (ask for DiT s 30), then the nside 8 pair. This is the 3D gate of
    `CLAUDE.md` 5.4 and the benchmark the architecture comes from.
