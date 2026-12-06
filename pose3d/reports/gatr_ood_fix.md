@@ -41,6 +41,12 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
 * 00:10 UTC: **H1 done (6.3): null.** GATr-cos + frame_both stays at the ring guess on all ten high-irreps orders (pooled
   n >= 7: 9.34 vs 9.06 unfixed, DiT 0.30). The fix works when training covers few orders, not ten at once. Fable
   interpretation next.
+* 08:58 UTC: **scope note.** OOD-L and the high-irreps bottom view are both effectively 2D (only the turn about a known axis
+  varies), so F1 and H1 are claims about the n-fold turn, not 3D. No 3D test (SYMSOL-Chile 7-gon, hirr tilt30/60) has been
+  run with the fixed encoding; the earlier 3D stalls were all with the old `frame` typing. Launched **E1a**
+  (`grig0ryz/gatr-hirr-e1a-456`: GATr-cos + frame_both, train/test pyr4,5,6 only, 7.5k views, 10 epochs, seed 0,
+  ETA ~27 min, under the approval threshold) to separate "pyr3 needed" from "high orders block". A fourth Fable agent
+  leads the high-irreps investigation (mechanism, fair fix, batched plan).
 
   Meaning of `frame_both`: the bivector part of pose channel i holds dual(R e_i), which for a rotation frame equals the
   oriented plane of the other two axes (R e2 ^ R e3, R e3 ^ R e1, R e1 ^ R e2): the plane one turns in when spinning
