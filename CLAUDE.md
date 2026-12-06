@@ -16,6 +16,10 @@ Two types of GPU are available in our pool:
 * **Any operation that takes more than 30 minutes in total must be approved by a human**
   before it is started. The pool does not support cancelling operations, so a launched run
   cannot be stopped.
+* **Stuck runs.** If a launched kernel is still queued (not running) after 15 minutes, re-push the same notebook
+  to another allowed account on the **same kind of accelerator**, and **delete the previous kernel**
+  (`kaggle kernels delete -y <owner>/<slug>`) so the run is not duplicated. Deleting removes a queued kernel; do not
+  rely on it to stop one that is already running. Check the re-pushed run still picks up the same code snapshot.
 
 ## 2. Writing and mathematics
 

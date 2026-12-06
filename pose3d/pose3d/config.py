@@ -554,6 +554,23 @@ class FlowConfig:
     # switched the SYMSOL polyhedra off by shrinking their hidden state ~15x, which starved their gradients
     # (reports/symsol_p1_stall.md). Exactly equivariant: the turn and flip symmetries are unchanged.
     gatr_final_norm: bool = False
+    # Four optional invariant-scalar inputs of the GATr cloud field (GATrCloudField, pose_tokens=frame_pin with the
+    # sphere cloud; reports/gatr_ood_fix.md section 6.5). Each feeds only rotation-invariant scalars, so the field stays
+    # exactly equivariant; none carries the order n, the group or a band limit. All off by default.
+    # gatr_time_embed K > 0: every token also gets sin(pi k t), cos(pi k t), k = 1..K, of the flow time t in [0, 1]
+    #   (the plain field sees t as one raw scalar; DiT has a sinusoidal time embedding in every block).
+    # gatr_content_gate: the image-content scalars of every cloud token are multiplied by a gate per channel that
+    #   is a linear function of 8-frequency time features and starts at 0, so the field starts blind to the image and
+    #   opens the content per flow time (the counterpart of DiT's adaLN-Zero gates).
+    # gatr_pooled_context: the mean of the (gated) content scalars over the cloud is given to every token, the pose
+    #   token included (the counterpart of DiT's pooled context, which is added to its time embedding).
+    # gatr_axis_scalars K > 0: every cloud token gets cos(k theta), k = 1..K, with theta the angle between its
+    #   direction and the optical-axis token e3 (the last token of the sphere cloud): its place relative to the camera
+    #   axis as scalars, so the image encoder need not be used to write a position code.
+    gatr_time_embed: int = 0
+    gatr_content_gate: bool = False
+    gatr_pooled_context: bool = False
+    gatr_axis_scalars: int = 0
     # With pose_tokens=frame_pin: give every condition token the spherical harmonics (l <= L) of its vector part in
     # the current pose's frame as extra invariant scalars (49 for L = 6): explicit high angular frequencies in the
     # pose for the GATr field (the test of reports/frequency_hypothesis_ru.md). 0 = off.

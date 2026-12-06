@@ -437,10 +437,34 @@ class GATrCloudField(_Compilable):
                  spherical_attn_lmax: int = 0, spherical_attn_equivariant: bool = True,
                  harmonic_attn_lmax: int = 0, harmonic_attn_lmin: int = 2, attention: str = "dot",
                  cos_scale: float = 30.0, cos_max: float = 100.0,
+                 time_embed: int = 0, content_gate: int = 0, pooled_context: int = 0, axis_scalars: int = 0,
                  dense_linear: bool = False, compile: bool = False):
         super().__init__()
         GATr = _import_gatr()
         self.cond_scalars = cond_scalars
+        # Four optional invariant-scalar paths (reports/gatr_ood_fix.md, section 6.5; all 0 = off = the field as before).
+        # Each adds only rotation-invariant scalars, so the field stays exactly equivariant.
+        #   time_embed = K: every token also gets sin(pi k t), cos(pi k t), k = 1..K, of the flow time t (the plain
+        #     field gets t as one raw scalar; DiT gets a sinusoidal embedding into every block).
+        #   content_gate = G: the first G scalar channels of every condition token (the image content) are multiplied
+        #     by g(t) = W phi(t) + b, one gate per channel, phi = the 8-frequency time features, W and b start at 0:
+        #     the field starts blind to the image and opens the content per flow time (DiT's adaLN-Zero gates).
+        #   pooled_context = G: the mean over the condition tokens of their first G (gated) scalar channels is given to
+        #     every token (the pose token included) as G more scalars (DiT's pooled context).
+        #   axis_scalars = K: every condition token gets cos(k theta_j), k = 1..K, theta_j the angle between its
+        #     direction x_j and the axis token (the LAST condition token, the optical axis e3 of the sphere cloud):
+        #     where the token sits relative to the camera axis, as invariant scalars.
+        self.time_embed, self.content_gate = int(time_embed), int(content_gate)
+        self.pooled_context, self.axis_scalars = int(pooled_context), int(axis_scalars)
+        if max(self.content_gate, self.pooled_context) > cond_scalars:
+            raise ValueError("content_gate / pooled_context count scalar channels of a condition token")
+        if (self.pooled_context or self.axis_scalars or self.content_gate) and cond_mv != 8:
+            raise ValueError("content_gate / pooled_context / axis_scalars are written for the Cl(3,0) cloud tokens")
+        self.n_extra = 2 * self.time_embed + self.pooled_context + self.axis_scalars
+        if self.content_gate:
+            self.gate = nn.Linear(16, self.content_gate)
+            nn.init.zeros_(self.gate.weight)
+            nn.init.zeros_(self.gate.bias)
         # pose_lmax = L > 0: every condition token also gets the (L+1)^2 real spherical harmonics Y_lm(u), l <= L, of
         # its vector part expressed in the current pose's frame, u = R^T x / |R^T x| (49 numbers for L = 6). They
         # are invariant under turning input and pose together, so the field stays exactly equivariant, and they give
@@ -452,7 +476,7 @@ class GATrCloudField(_Compilable):
         self.cond_mv = cond_mv   # 8: Cl(3,0) condition multivectors (embedded); 16: already PGA (PointGATrEncoder)
         self.net = GATr(
             in_mv_channels=3, out_mv_channels=1, hidden_mv_channels=mv_channels,
-            in_s_channels=cond_scalars + 2, out_s_channels=None, hidden_s_channels=s_channels,
+            in_s_channels=cond_scalars + 2 + self.n_extra, out_s_channels=None, hidden_s_channels=s_channels,
             attention={"num_heads": num_heads}, mlp={}, num_blocks=num_blocks,
         )
         if harmonic_attn_lmax:   # harmonics-aware attention (models/harmonic_attention.py); FlowConfig.gatr_harmonic_attn_*
@@ -511,8 +535,26 @@ class GATrCloudField(_Compilable):
             mv[:, 1:, 0] = cond[..., :16]
         else:
             mv[:, 1:, 0, self._pga_index] = cond[..., :8]
-        scalars = pose.new_zeros(b, 1 + n, self.cond_scalars + self.n_harm + 2)
-        scalars[:, 1:, :self.cond_scalars + self.n_harm] = cond[..., self.cond_mv:]
+        width = self.cond_scalars + self.n_harm
+        scalars = pose.new_zeros(b, 1 + n, width + self.n_extra + 2)
+        content = cond[..., self.cond_mv:]
+        if self.content_gate:   # the image content times a zero-initialised gate per channel and flow time
+            gate = self.gate(self._time_features(t, 8).to(content.dtype))
+            content = torch.cat([content[..., :self.content_gate] * gate.unsqueeze(1),
+                                 content[..., self.content_gate:]], dim=-1)
+        scalars[:, 1:, :width] = content
+        at = width
+        if self.time_embed:
+            scalars[..., at:at + 2 * self.time_embed] = self._time_features(t, self.time_embed).to(pose.dtype).unsqueeze(1)
+            at += 2 * self.time_embed
+        if self.pooled_context:
+            scalars[..., at:at + self.pooled_context] = content[..., :self.pooled_context].mean(dim=1, keepdim=True)
+            at += self.pooled_context
+        if self.axis_scalars:
+            x = torch.nn.functional.normalize(cond[..., 1:4].float(), dim=-1)
+            theta = torch.acos((x * x[:, -1:]).sum(-1).clamp(-1.0, 1.0))               # angle to the axis token, (B, n)
+            k = torch.arange(1, self.axis_scalars + 1, device=theta.device, dtype=theta.dtype)
+            scalars[:, 1:, at:at + self.axis_scalars] = torch.cos(theta.unsqueeze(-1) * k).to(pose.dtype)
         scalars[..., -2] = t.to(pose.dtype).unsqueeze(1)
         scalars[:, 0, -1] = 1.0
         if self.spherical is None:
@@ -520,6 +562,12 @@ class GATrCloudField(_Compilable):
         else:
             out_mv = self._spherical_forward(mv, scalars)
         return out_mv[:, 0, 0][:, self._rot_index]
+
+    @staticmethod
+    def _time_features(t, k):
+        """(B,) flow times in [0, 1] -> (B, 2k): sin(pi j t), cos(pi j t), j = 1..k."""
+        arg = math.pi * t.float().unsqueeze(-1) * torch.arange(1, k + 1, device=t.device, dtype=torch.float32)
+        return torch.cat([arg.sin(), arg.cos()], dim=-1)
 
     def _spherical_forward(self, mv, scalars):
         """GATr.forward with a SphericalActivation after every block (gatr.nets.GATr.forward, no checkpointing)."""

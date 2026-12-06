@@ -328,6 +328,7 @@ class CliffordFlow(nn.Module):
                  gatr_harmonic_attn_lmax: int = 0,
                  gatr_harmonic_attn_lmin: int = 2,
                  gatr_final_norm: bool = False,
+                 gatr_cloud: dict = None,
                  native_stf: dict = None,
                  fisher_checkpoint: str = None,
                  backbone_bf16: bool = False,
@@ -377,6 +378,13 @@ class CliffordFlow(nn.Module):
             raise ValueError("--gatr_attention / --gatr_harmonic_attn_lmax act on the frame_pin GATr cloud fields only")
         if gatr_attention != "dot" and gatr_harmonic_attn_lmax:
             raise ValueError("--gatr_attention cosdir/cosmv and --gatr_harmonic_attn_lmax replace the same layer; pick one")
+        # FlowConfig.gatr_time_embed / gatr_content_gate / gatr_pooled_context / gatr_axis_scalars: extra invariant scalars
+        # of the plain GATr cloud field on sphere-cloud tokens (GATrCloudField); empty when all are off.
+        gatr_cloud = {k: v for k, v in (gatr_cloud or {}).items() if v}
+        if gatr_cloud and (vector_field != "gatr" or pose_tokens != "frame_pin" or cond_tokens != "spherecloud"
+                           or native_stf is not None):
+            raise ValueError("--gatr_time_embed / --gatr_content_gate / --gatr_pooled_context / --gatr_axis_scalars need "
+                             "--vector_field gatr, --pose_tokens frame_pin, --cond_tokens spherecloud, no native STF")
         if pin_pose_encoding not in ("frame", "quat", "quat_frame_seed", "frame_polar", "frame_both"):
             raise ValueError(f"pin_pose_encoding must be 'frame', 'quat', 'quat_frame_seed', 'frame_polar' or 'frame_both', "
                              f"got {pin_pose_encoding!r}")
@@ -524,6 +532,7 @@ class CliffordFlow(nn.Module):
                                                    harmonic_attn_lmax=gatr_harmonic_attn_lmax,
                                                    harmonic_attn_lmin=gatr_harmonic_attn_lmin,
                                                    attention=gatr_attention, cos_scale=gatr_cos_scale, cos_max=gatr_cos_max,
+                                                   **gatr_cloud,
                                                    **(gatr_plain if cloud_extras else (gatr or {})))
         elif vector_field == "gatr":
             from pose3d.models.gatr_denoiser import GATrVectorField
