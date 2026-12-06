@@ -16,6 +16,10 @@ Two types of GPU are available in our pool:
 * **Any operation that takes more than 30 minutes in total must be approved by a human**
   before it is started. The pool does not support cancelling operations, so a launched run
   cannot be stopped.
+* **Race launch (preferred for RTX).** `pose3d-pool python3 gpu_pool/race_launch.py` pushes the same notebook to several
+  accounts at once (`{user}` in a `--dataset` becomes each account's user name, so every account must hold its own copy
+  of the datasets), polls them, keeps the first copy that starts running and deletes the copies still queued. Two
+  copies can start within one poll; the tool reports it and both run, so keep `--poll` short (default 45 s).
 * **Stuck runs.** If a launched kernel is still queued (not running) after 15 minutes, re-push the same notebook
   to another pool account with a free slot on the **same kind of accelerator** (prefer one with more quota left; attach
   that account's own copies of the datasets, uploading them first if it lacks them), and **delete the previous kernel**
