@@ -46,7 +46,7 @@ against `gatr-ood-fix`):
 | run | kernel | code | accelerator | started | ETA at launch |
 |---|---|---|---|---|---|
 | SYMSOL GATr | `saudic/umx3d-symsol-gatr-t4x2-b` | `140c2ed` | 2xT4 | 14:09 UTC | ~4.5 h |
-| SYMSOL DiT | `saudabubin/umx3d-symsol-dit-t4x2-e` | `cf89d84` (= `140c2ed` + report) | 2xT4 | pushed 16:02 UTC | ~3.5 h |
+| SYMSOL DiT | `alexgvr1027/umx3d-symsol-dit-t4x2-f` | `141e65e` (= `140c2ed` + report) | 2xT4 | pushed 16:19 UTC | ~3.5 h |
 | tilt30 GATr | `stefanychaik/umx3d-tilt30-gatr-t4x2` (+ a resume session) | `f8c7332` | 2xT4 | 13:51 UTC | ~16 h over two sessions |
 | tilt30 DiT | `stefanychaik/umx3d-tilt30-dit-t4x2-b` (+ a resume session) | `140c2ed` | 2xT4 | 14:09 UTC | ~16 h over two sessions |
 
@@ -62,7 +62,8 @@ the same. Launch history:
   account12 (stuck-run rule). 14:27 UTC: SYMSOL DiT queued 17 min on account3 (`saudabubin/umx3d-symsol-dit-t4x2-b`):
   deleted and re-pushed to account13. 14:45 UTC: queued 17 min there (`alexgvr1027/umx3d-symsol-dit-t4x2-c`):
   deleted and re-pushed to account4. 16:02 UTC: queued 77 min there (`saudic/umx3d-symsol-dit-t4x2-d`): deleted and
-  re-pushed to account3. No run was duplicated.
+  re-pushed to account3. 16:19 UTC: queued 16 min there (`saudabubin/umx3d-symsol-dit-t4x2-e`): deleted and re-pushed
+  to account13. No run was duplicated.
 
 Why 2xT4: the RTX Pro 6000 is granted only through the `generalist-gaming-agent` competition, and none of the four
 accounts available to this sub-study (3, 4, 12, 13) has accepted its rules (the RTX push was refused). On 2xT4 both
