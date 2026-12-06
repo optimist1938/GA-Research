@@ -50,6 +50,9 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
 * 10:07 UTC: E1a sat in the RTX queue ~70 min across four accounts (each queued copy deleted before re-pushing, never
   two at once). With the user's OK it now runs on **2xT4** (`elizavetak0zlova/gatr-hirr-e1a-456-t4x2`), DDP + SyncBN,
   global batch 64, otherwise the same recipe; ETA ~1.2-1.6 h. Hardware differs from F1/H1 (RTX), noted for comparison.
+  Epoch 1 took 31 min (T4 ~14x slower than RTX), so the run needs ~5 h; at epoch 1 still at the ring guess (expected).
+* 11:22 UTC: launched **R1-MS** (6.6): multi-scale heads (start 5..120) + lr x10 on the temperatures, dev run on
+  pyr4..13, RTX, ETA ~45 min once running.
 
   Meaning of `frame_both`: the bivector part of pose channel i holds dual(R e_i), which for a rotation frame equals the
   oriented plane of the other two axes (R e2 ^ R e3, R e3 ^ R e1, R e1 ^ R e2): the plane one turns in when spinning
@@ -437,3 +440,23 @@ tilted regimes.
 ## 7. Independent fairness audit
 
 (not started)
+
+### 6.6 R1-MS: multi-scale attention heads with a movable temperature (dev run)
+
+Chosen by the user (from an outside review of the full report) as the first structural attempt; it targets the
+locality of GATr's attention (section 6.5 / report section 6.1) without adding any input. Two new GATr-only flags,
+default off:
+
+* `--gatr_cos_scale_low L`: the 8 heads of every block start at inverse temperatures log-spaced from L to
+  `--gatr_cos_scale` (here 5, 7.9, 12.4, 19.5, 30.7, 48.4, 76.2, 120) instead of all at 120, so the widest heads see
+  most of the hemisphere (at s = 5 a token 90 deg away keeps weight e^-5).
+* `--gatr_cos_lr_mult M`: the attention log-temperatures get their own optimiser group at lr x M (here 10), since with
+  Adam each step moves log s by about lr. The cosine schedule's floor (5 % of the base lr) is shared by both groups.
+
+Equivariance probe (`cos` + `frame_both` + low 5 + mult 10): field error 7.0e-5 (unchanged order; DiT 61).
+No input, harmonic or band limit is added: the temperatures are invariant scalars; choosing their start range is the
+same kind of design choice as the existing fixed start 120.
+
+Dev protocol (fixed before the run, section 6.5): train pyr4..13, 4,000 views per shape, 10 epochs, seed 0; evaluate
+only pyr4, 6, 9, 12. Success = leaves the ring guess (pooled validation ~11 deg) and the dev orders reach < 2 deg.
+Kernel `grig0ryz/gatr-hirr-r1-multiscale` (RTX, snapshot b05a54c3e6), launched 11:22 UTC, ETA ~45 min once running.
