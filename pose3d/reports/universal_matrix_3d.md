@@ -6,7 +6,9 @@ s = 120) everywhere, fairly. This report covers the two 3D benchmarks of that ma
 current GATr configuration. OOD-L and the high-irreps bottom view are effectively 2D (only the turn about a known axis
 varies) and are covered in `gatr_ood_fix.md`.
 
-Status: SYMSOL I pair done (cosine schedule, section 4.1); tilt30 running (section 3).
+Status: SYMSOL I pair done (cosine schedule, section 4.1). tilt30 **stopped by the user's decision** at ~19:10 UTC
+(both runs used the cosine schedule, not the universal configuration being planned); it will be re-run later with the
+universal configuration for both models. No tilt30 result is reported.
 
 ## 1. Models
 
@@ -47,8 +49,8 @@ against `gatr-ood-fix`):
 |---|---|---|---|---|---|
 | SYMSOL GATr | `saudic/umx3d-symsol-gatr-t4x2-b` | `140c2ed` | 2xT4 | 14:09 UTC, **done** before 16:35 (epoch ~2 min after a 20 min first epoch) | ~4.5 h |
 | SYMSOL DiT | `alexgvr1027/umx3d-symsol-dit-t4x2-f` | `141e65e` (= `140c2ed` + report) | 2xT4 | ~16:30 UTC, **done** by 19:09 (~6 min per epoch) | ~3.5 h |
-| tilt30 GATr | `stefanychaik/umx3d-tilt30-gatr-t4x2` (+ a resume session) | `f8c7332` | 2xT4 | 13:51 UTC | ~16 h over two sessions |
-| tilt30 DiT | `stefanychaik/umx3d-tilt30-dit-t4x2-b` (+ a resume session) | `140c2ed` | 2xT4 | 14:09 UTC | ~16 h over two sessions |
+| tilt30 GATr | `stefanychaik/umx3d-tilt30-gatr-t4x2` | `f8c7332` | 2xT4 | 13:51 UTC; **stopped** ~19:10 (user's decision), kernel deleted, no output kept | ~16 h over two sessions |
+| tilt30 DiT | `stefanychaik/umx3d-tilt30-dit-t4x2-b` | `140c2ed` | 2xT4 | 14:09 UTC; **stopped** ~19:10 (user's decision), kernel deleted, no output kept | ~16 h over two sessions |
 
 `f8c7332` and `140c2ed` differ only in the kernel generator (a SYMSOL loading setting, below); the training code is
 the same. Launch history:
@@ -64,6 +66,10 @@ the same. Launch history:
   deleted and re-pushed to account4. 16:02 UTC: queued 77 min there (`saudic/umx3d-symsol-dit-t4x2-d`): deleted and
   re-pushed to account3. 16:19 UTC: queued 16 min there (`saudabubin/umx3d-symsol-dit-t4x2-e`): deleted and re-pushed
   to account13. No run was duplicated.
+* ~19:10 UTC: both tilt30 kernels stopped by the user's decision (cosine schedule, not the universal configuration);
+  both kernels deleted (gone from account12's kernel list at 19:17), the router shows no running kernel on accounts 3,
+  4, 12, 13, and no resume session was launched. Both were ~5 h into their first session; Kaggle returns no log of a
+  running kernel, so no partial validation numbers exist.
 
 Why 2xT4: the RTX Pro 6000 is granted only through the `generalist-gaming-agent` competition, and none of the four
 accounts available to this sub-study (3, 4, 12, 13) has accepted its rules (the RTX push was refused). On 2xT4 both
