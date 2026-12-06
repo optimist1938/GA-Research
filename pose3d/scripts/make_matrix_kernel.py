@@ -124,7 +124,10 @@ for _, _, bench, _, _ in JOBS:
 
 RUN = '''os.chdir('/kaggle/working/GA-Research/pose3d')
 env = {**os.environ, 'WANDB_MODE': 'offline', 'PYTORCH_CUDA_ALLOC_CONF': 'expandable_segments:True',
-       'PYTHONUNBUFFERED': '1', 'POSE3D_OUT_DIR': '/kaggle/working', 'PYTHONPATH': '.'}
+       'PYTHONUNBUFFERED': '1', 'POSE3D_OUT_DIR': '/kaggle/working', 'PYTHONPATH': '.',
+       # SYMSOL: one file-backed uint8 pixel cache shared by both DDP ranks (datasets/symsol.py). Without it each rank
+       # decodes its own ~7 GB copy and a T4 x 2 session runs out of host RAM while loading.
+       'SYMSOL_SHARED_CACHE': '/tmp/symsol_shared_cache'}
 nw = max(2, min(8, (os.cpu_count() - 2) // max(1, len(GPUS))))
 T_START, LIMIT_MIN = time.time(), 710          # Kaggle ends a session at 12 h
 failed = []
