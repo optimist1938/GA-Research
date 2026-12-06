@@ -151,7 +151,9 @@ particular depends on when it leaves its plateau, so it is the least stable cell
 
 ### 4.3 Planned: B1, the size-matched step-schedule pair (universal plan, `reports/universal_gatr_plan.md` row B1)
 
-Not launched; awaiting the user's approval. Both models small and size-matched, the Nov 15 setting: SYMSOL I 10 %, 40
+**Launched with the user's approval** (20:39 UTC). GATr: `alexgvr1027/umx3d-b1-symsol-gatr-step30-t4x2-b` (first
+pushed to account4 as `saudic/umx3d-b1-symsol-gatr-step30-t4x2`, queued 17 min, deleted and re-pushed to account13 at
+20:57; running by 21:13). DiT: `stefanychaik/umx3d-b1-symsol-ditsmall-step30-t4x2`, running since ~20:40. Both models small and size-matched, the Nov 15 setting: SYMSOL I 10 %, 40
 epochs, `--lr_schedule step --lr_step_epochs 30 --warmup_epochs 0` (lr x0.1 at epoch 30), inverse temperature 30 for
 both (GATr: learnable, start 30, cap 100; DiT: fixed s = 30), seed 0, 2xT4, otherwise the commands of section 5.
 
@@ -162,8 +164,7 @@ Parameter counts (built on CPU from the exact flags, `python -m pose3d` config, 
 | GATr-cos + `frame_both` (cosdir, 8 mv + 32 scalar channels, 8 heads, 4 blocks) | 96,177 | 23,735,357 |
 | DiT-geobias small (`--dit_dim 21 --dit_heads 8 --dit_blocks 4 --dit_mlp_ratio 4 --dit_geobias_scale 30`) | 97,270 | 23,736,450 |
 
-The 1.16 M default DiT is not used. Kernels: `saudic/umx3d-b1-symsol-gatr-step30-t4x2`,
-`stefanychaik/umx3d-b1-symsol-ditsmall-step30-t4x2` (generated, not pushed). ETA on 2xT4: GATr ~2.4 h (the cosine twin
+The 1.16 M default DiT is not used. Kernels: see above. ETA on 2xT4: GATr ~2.4 h (the cosine twin
 took ~2.4 h), DiT ~4.2 h (the s120 twin ran ~6 min per epoch; it was not faster than GATr on 2xT4).
 
 ## 5. Checklist (CLAUDE.md 5.4)
