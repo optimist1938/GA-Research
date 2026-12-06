@@ -50,3 +50,13 @@ def test_equivalents_keep_the_axis():
 def test_binned_report():
     rep = binned_report(np.array([1.0, 50.0, 3.0]), np.array([0, 0, 1]), np.array([2.0, 30.0, 60.0]), ["cone", "cyl"])
     assert rep["cone/0-5"]["n"] == 1 and rep["all/ood"]["n"] == 2 and rep["all/ood"]["median"] == 26.5
+
+
+def test_unshard_restores_the_dataset_order():
+    """DDP: rank r scores views r, r + world, ... and the ranks' parts are concatenated in rank order."""
+    from pose3d.datasets.symsol_roll import unshard
+    for n, world in [(10, 2), (11, 2), (7, 3), (5, 1), (1, 2)]:
+        full = np.arange(n) * 1.5
+        joined = np.concatenate([full[r::world] for r in range(world)])
+        assert np.array_equal(unshard(joined, world), full)
+    assert unshard([3, 1, 2], 1).tolist() == [3, 1, 2]

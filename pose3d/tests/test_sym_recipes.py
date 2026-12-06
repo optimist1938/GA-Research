@@ -114,3 +114,37 @@ def test_models_with_an_unused_parameter_tell_ddp():
     for model in MODELS:
         cfg = parse_args(["--path_to_datasets=/tmp", *flags(model, "roll")])
         assert cfg.distributed.ddp_find_unused == (model in ("i2s", "wignerd")), model
+
+
+def test_universal_pair_is_opt_in_and_size_matched_in_flags():
+    """reports/universal_gatr_plan.md 2.2: not among the study's MODELS; same tokens, schedule and s for both."""
+    from sym_recipes import UNIVERSAL
+
+    assert UNIVERSAL == ("gatr_u", "dit_geobias_u") and not set(UNIVERSAL) & set(MODELS)
+    cfgs = {m: parse_args(["--path_to_datasets=/tmp", *flags(m, "roll", aperture="disc")]) for m in UNIVERSAL}
+    for m, cfg in cfgs.items():
+        assert cfg.model.name == "clifford_flow" and cfg.flow.cond_tokens == "spherecloud"
+        assert (cfg.flow.dircloud_nside, cfg.flow.dircloud_grid, cfg.flow.dircloud_scalars) == (8, 14, 64)
+        assert cfg.train.lr_schedule == "step" and cfg.train.lr_step_epochs == 30 and cfg.train.n_epochs == 40
+        assert cfg.data.pascal_roll == "uniform" and cfg.data.pascal_aperture == "disc" and cfg.features.ddp
+        banned = ("axis_scalars", "pose_lmax", "harmonic", "native_stf", "label_turn")
+        assert not [f for f in flags(m, "roll") if any(b in f for b in banned)]
+    g, d = cfgs["gatr_u"].flow, cfgs["dit_geobias_u"].flow
+    assert (g.vector_field, g.gatr_mv_channels, g.gatr_s_channels, g.gatr_heads) == ("gatr", 8, 32, 8)
+    assert (g.gatr_attention, g.gatr_cos_scale, g.gatr_cos_max, g.pin_pose_encoding) == ("cosdir", 30.0, 100.0, "frame_both")
+    assert (d.vector_field, d.dit_dim, d.dit_heads, d.dit_blocks, d.dit_mlp_ratio) == ("dit_geobias", 21, 8, 4, 4.0)
+    assert d.dit_geobias_scale == g.gatr_cos_scale and d.pin_pose_encoding == "frame"
+    # the study's own recipes keep the cosine decay
+    assert parse_args(["--path_to_datasets=/tmp", *flags("gatr_cos", "roll")]).train.lr_schedule == "cosine"
+
+
+def test_kernel_tag_names_a_variant(tmp_path):
+    import make_sym_kernel
+
+    make_sym_kernel.main(["--kind", "train", "--model", "gatr_u", "--arm", "roll", "--aperture", "disc", "--owner",
+                          "someone", "--accel", "t4x2", "--out", str(tmp_path), "--code", "stub", "--tag", "s120",
+                          "--extra=--gatr_cos_scale 120 --gatr_cos_max 1000"])
+    meta = json.loads((tmp_path / "kernel-metadata.json").read_text())
+    assert meta["id"] == "someone/psym10d-gatr-u-roll-s0-s120" and len(meta["id"].split("/")[1]) <= 50
+    src = (tmp_path / meta["code_file"]).read_text()
+    assert "psym10d_gatr_u_roll_s0_s120" in src and "'--gatr_cos_scale', '120', '--gatr_cos_max', '1000']" in src

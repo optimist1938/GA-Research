@@ -23,7 +23,7 @@ import tarfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from sym_recipes import APERTURE, ARMS, MODELS, flags, run_name  # noqa: E402
+from sym_recipes import APERTURE, ARMS, MODELS, UNIVERSAL, flags, run_name  # noqa: E402
 
 IMAGE = "gcr.io/kaggle-private-byod/python@sha256:37c64f7dd9c54116ecd1bcc88817c5469b88387388fade02bfa8bf3fc647d461"
 DATASETS = ["syfry5suvzovvakmuj/ga-research-offline-deps", "syfry5suvzovvakmuj/pascal3d-synth-pack",
@@ -229,7 +229,7 @@ def notebook(cells: list[str]) -> dict:
 def main(argv=None) -> Path:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--kind", required=True, choices=["canary", "timing", "smoke", "train", "eval"])
-    ap.add_argument("--model", choices=MODELS, default="gatr_cos")
+    ap.add_argument("--model", choices=(*MODELS, *UNIVERSAL), default="gatr_cos")
     ap.add_argument("--arm", choices=ARMS, default="roll")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--aperture", choices=sorted(APERTURE), default="none")
@@ -237,12 +237,16 @@ def main(argv=None) -> Path:
     ap.add_argument("--accel", required=True, choices=sorted(ACCEL))
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--code", choices=["git", "stub"], default="git", help="stub: an empty archive (tests)")
-    ap.add_argument("--extra", nargs="*", default=[], help="flags appended to the recipe (they win over it)")
+    ap.add_argument("--extra", nargs="*", default=[],
+                    help="flags appended to the recipe (they win over it); write them as one quoted string after "
+                         "an equals sign, --extra=\"--flag value ...\" (argparse would read a bare --flag as its own)")
     ap.add_argument("--env", nargs="*", default=[], help="NAME=VALUE for the training process")
+    ap.add_argument("--tag", default="", help="suffix of the run name and of the kernel slug, for a variant of a "
+                                              "recipe made with --extra (e.g. s120); default: none")
     a = ap.parse_args(argv)
 
     shape, competitions, n_gpus, gpu = ACCEL[a.accel]
-    run = run_name(a.model, a.arm, a.seed, a.aperture)
+    run = run_name(a.model, a.arm, a.seed, a.aperture) + (f"_{a.tag}" if a.tag else "")
     train_slug = run.replace("_", "-")
     if a.kind == "smoke":
         run += "_smoke"       # its files must never pass for the real run's in scripts/sym_report.py
@@ -251,7 +255,8 @@ def main(argv=None) -> Path:
             "train": train_slug,
             "eval": f"{train_slug}-eval"}[a.kind]
     args = [] if a.kind in ("canary", "timing") else [*flags(a.model, a.arm, a.seed, aperture=a.aperture),
-                                                      *(SMOKE if a.kind == "smoke" else []), *a.extra]
+                                                      *(SMOKE if a.kind == "smoke" else []),
+                                                      *(t for e in a.extra for t in e.split())]
     env = dict(e.split("=", 1) for e in a.env)
     if a.kind == "smoke":
         env.setdefault("POSE3D_SYM_EVAL_LIMIT", "128")

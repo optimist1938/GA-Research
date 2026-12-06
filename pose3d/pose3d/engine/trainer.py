@@ -12,7 +12,7 @@ from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 from tqdm import tqdm
 
 from pose3d.engine.distributed import (
-    all_reduce_sum, is_main, sync_buffers, wrap_ddp,
+    all_reduce_sum, is_distributed, is_main, sync_buffers, wrap_ddp,
 )
 from pose3d.datasets.modelnet_points import CLASSES as MODELNET10_CLASSES
 from pose3d.datasets.symsol import SHAPE_SETS, shape_names
