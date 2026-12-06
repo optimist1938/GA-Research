@@ -520,6 +520,28 @@ position code is a symptom). Both runs finished faster than estimated (about 1 h
 Equivariance probe (field error, float32): S1 1.7e-5, S2 3.2e-5, S3 1.7e-5, S4 2.8e-5. Any bottom-view win must still
 pass SYMSOL I and tilt30 (CLAUDE.md 5.4).
 
+### 6.9 Fifth Fable analysis (after S1-S4) and batch T
+
+Measured on the S2, S3, S4 checkpoints (scripts in `pose3d/scripts/diagnostics/s2s4_attention_gain/`):
+
+* The angle-to-camera-axis code still forms even when the axis is given (S2, S3), and replacing the image content by
+  its mean over images leaves the loss unchanged in every run: the code is a symptom, not the cause.
+* The content gate never opened (|g| about 0.01-0.02); the encoder inflated the raw content 10-34 times instead.
+* GATr's effective attention gain is below the nominal s = 120: `cosdir` normalises the vector and bivector parts of
+  both channels of a head together, so the pose token's logit is s rho cos(angle) with rho < 1. The measured gain (slope of
+  the pose token's logits against token directions) has median about 50 per head at init (range 24-102), against
+  exactly 120 for DiT-geobias. Kernel read-outs of frozen content show that orders 11-13 need a gain of about 100 or more.
+* DiT's zero-initialised blocks give its encoder no gradient at step 0; GATr's encoder is pushed through a random field
+  from the first step.
+
+Batch T (same screening protocol as 6.8, commit `d4ae340e47`, 2xT4):
+
+| run | change | status |
+|---|---|---|
+| T3 | `--backbone_lr_mult 0.1`: the pretrained ResNet trains at a tenth of the learning rate | running |
+| C1 | matched DiT s = 120 + `--backbone_lr_mult 0.1` (required by rule 5.1.6: the change is not GATr-specific) | queued |
+| T1 | `--gatr_attention cosvec`: the cosine direction is the vector part of one channel, so the gain equals s exactly | awaiting the user's ruling on the temperature rule |
+
 ## 7. Independent fairness audit
 
 (not started)
