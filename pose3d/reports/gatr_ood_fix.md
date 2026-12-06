@@ -38,6 +38,9 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
 * 23:40 UTC: **F1 done (6.2): the fixed GATr-cos transfers at least as well as DiT-geobias on OOD-L** (mean A_9..11
   0.67 vs 0.60; medoid better at 10..13, worse at 7 and 9); falsifier not triggered. H1 at epoch 7 of 10: validation
   still 12.5-12.8 deg (plateau).
+* 00:10 UTC: **H1 done (6.3): null.** GATr-cos + frame_both stays at the ring guess on all ten high-irreps orders (pooled
+  n >= 7: 9.34 vs 9.06 unfixed, DiT 0.30). The fix works when training covers few orders, not ten at once. Fable
+  interpretation next.
 
   Meaning of `frame_both`: the bivector part of pose channel i holds dual(R e_i), which for a rotation frame equals the
   oriented plane of the other two axes (R e2 ^ R e3, R e3 ^ R e1, R e1 ^ R e2): the plane one turns in when spinning
@@ -292,6 +295,35 @@ band (0.05-0.1), so the supported claim is "at least as well as DiT-geobias", no
 and 9 and in distribution (0.2 vs 0.3-0.4 deg); F1 is ahead from 10 on and keeps a 12-fold / 13-fold component where
 every earlier model is at the ring guess (A_12 0.29, A_13 0.18). Learned temperatures 99-117 (start 120). Still
 required before claiming the fix: the SYMSOL I 10% regression check. One seed.
+
+
+### 6.3 H1 result: high-irreps benchmark, bottom view (`avgurpetrovich/gatr-ood-hirr-cosboth`, seed 0)
+
+Same recipe as `gatr_cos` in `high_irreps_benchmark.md` plus `--pin_pose_encoding frame_both` (checked in the run's
+config dump). Median error (deg) on the first 300 test views per shape, 32 samples, `scripts/hirr_eval.py`; other
+columns from `high_irreps_benchmark.md`. Evaluation file: `reports/high_irreps/hirr_bottom_gatr_cosboth_s0.hirr.json`.
+
+| shape | 90/n | GATr-cos | **GATr-cos + frame_both (H1)** | DiT-geobias s120 | Wigner-D L=14 |
+|---|---|---|---|---|---|
+| pyr4 | 22.5 | 21.85 | 22.57 | 0.33 | 0.50 |
+| pyr5 | 18.0 | 18.78 | 18.66 | 0.23 | 0.58 |
+| pyr6 | 15.0 | 14.58 | 14.44 | 0.28 | 0.60 |
+| pyr7 | 12.9 | 12.74 | 13.42 | 0.22 | 1.75 |
+| pyr8 | 11.2 | 12.01 | 12.61 | 0.31 | 2.94 |
+| pyr9 | 10.0 | 9.17 | 10.02 | 0.23 | 5.51 |
+| pyr10 | 9.0 | 10.05 | 9.92 | 0.31 | 8.66 |
+| pyr11 | 8.2 | 7.70 | 7.45 | 0.29 | 8.08 |
+| pyr12 | 7.5 | 7.39 | 7.63 | 0.44 | 7.44 |
+| pyr13 | 6.9 | 7.05 | 7.23 | 0.47 | 7.11 |
+| pooled n >= 7 | | 9.06 | 9.34 | 0.30 | 5.19 |
+
+**H1 is a null result: the ring guess on every order, the same as the unfixed GATr-cos.** The twist spectrum is flat
+(c_k 0.15-0.17 for all k, c_n no higher than the rest): the samples spread uniformly over the turn, so the axis is
+learned and the turn is not. Validation median 11.1 / 10.8 / 11.1 / 11.1 / 11.0 / 11.1 deg at epochs 1, 2, 4, 6, 8, 10:
+flat from the first epoch. Learned temperatures 101-117. The pose-encoding fix is therefore necessary (D0 vs G1) but not
+sufficient: the same configuration learns the turn when trained on pyr3-6 + pyr8 (F1, 7.5k views per shape) and does
+not when trained on pyr4-13 at once (10k views per shape, 10 epochs), consistent with G4 (`frame_polar`, pyr4-13)
+stalling. DiT-geobias learns this set from the same data.
 
 
 ## 7. Independent fairness audit
