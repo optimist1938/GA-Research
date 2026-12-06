@@ -81,3 +81,48 @@ def test_spherecloud_flow_trains_and_samples():
     assert math.isfinite(loss.item())
     assert model.adapter.conv_adapter.lift.proj.weight.grad.abs().max() > 0
     assert model.eval().predict(img, n_samples=2, steps=2).shape == (2, 3, 3)
+
+
+@pytest.mark.parametrize("extra", [dict(time_embed=4), dict(content_gate=8), dict(pooled_context=8),
+                                   dict(axis_scalars=4), dict(time_embed=4, content_gate=8, pooled_context=8,
+                                                              axis_scalars=4)])
+def test_invariant_scalar_paths_keep_the_field_rotation_equivariant(extra):
+    """FlowConfig.gatr_time_embed / gatr_content_gate / gatr_pooled_context / gatr_axis_scalars: turning every token's
+    direction (the axis token included) and the pose by the same rotation leaves the body velocity unchanged."""
+    from clifford.algebra.cliffordalgebra import CliffordAlgebra
+    from pose3d.models.clifford_flow import CliffordFlow
+
+    torch.manual_seed(0)
+    model = CliffordFlow(CliffordAlgebra((1, 1, 1)), hidden_dim=[8], pretrained_backbone=False,
+                         encoder_type="resnet50", conv_adapter=False, n_time_samples=2,
+                         vector_field="gatr", cond_tokens="spherecloud", pose_tokens="frame_pin",
+                         condition_head="none", dircloud_scalars=8, gatr_zero_readout=False,
+                         pin_pose_encoding="frame_both", gatr_cloud=extra,
+                         gatr=dict(num_blocks=2, mv_channels=4, s_channels=8, num_heads=2)).double().eval()
+    with torch.no_grad():
+        for p in model.vector_field.parameters():
+            if p.dim() > 1:
+                p.normal_(0, 0.3)          # the zero-initialised gate included
+    cond = model.adapter.conv_adapter(torch.randn(2, 2048, 7, 7, dtype=torch.float64))
+    R = rotor_to_matrix(random_rotor(2).double(), model.algebra)
+    Q = rotor_to_matrix(random_rotor(1).double(), model.algebra)[0]
+    t = torch.tensor([0.3, 0.7], dtype=torch.float64)
+    turned = cond.clone()
+    turned[..., 1:4] = cond[..., 1:4] @ Q.T
+    v = model.velocity(matrix_to_rotor(R), t, cond)
+    assert v.abs().max() > 1e-4
+    torch.testing.assert_close(model.velocity(matrix_to_rotor(Q @ R), t, turned), v, atol=1e-9, rtol=1e-7)
+
+
+def test_content_gate_starts_blind_to_the_image():
+    """With --gatr_content_gate the gate starts at 0: at initialisation the velocity does not depend on the content."""
+    from pose3d.models.gatr_denoiser import GATrCloudField
+
+    torch.manual_seed(0)
+    field = GATrCloudField(9, mv_channels=4, s_channels=8, num_blocks=1, num_heads=2, content_gate=8).eval()
+    pose, t = torch.randn(2, 3, 8), torch.tensor([0.2, 0.8])
+    cond = torch.randn(2, 5, 17)
+    other = cond.clone()
+    other[..., 8:16] = torch.randn(2, 5, 8)
+    R = torch.eye(3).expand(2, 3, 3)
+    torch.testing.assert_close(field(pose, t, cond, R=R), field(pose, t, other, R=R))

@@ -452,15 +452,17 @@ class GATrCloudField(_Compilable):
         #   pooled_context = G: the mean over the condition tokens of their first G (gated) scalar channels is given to
         #     every token (the pose token included) as G more scalars (DiT's pooled context).
         #   axis_scalars = K: every condition token gets cos(k theta_j), k = 1..K, theta_j the angle between its
-        #     direction x_j and the axis token (the LAST condition token, the optical axis e3 of the sphere cloud):
-        #     where the token sits relative to the camera axis, as invariant scalars.
+        #     direction x_j and the axis token a (the LAST condition token, the optical axis e3 of the sphere cloud):
+        #     where the token sits relative to the camera axis, as invariant scalars. The pose token gets the three
+        #     inner products <R e_i, a>, i = 1..3 (the camera axis in the object's frame). Both are inner products of
+        #     vectors the field already receives, so nothing is added but a shorter path.
         self.time_embed, self.content_gate = int(time_embed), int(content_gate)
         self.pooled_context, self.axis_scalars = int(pooled_context), int(axis_scalars)
         if max(self.content_gate, self.pooled_context) > cond_scalars:
             raise ValueError("content_gate / pooled_context count scalar channels of a condition token")
         if (self.pooled_context or self.axis_scalars or self.content_gate) and cond_mv != 8:
             raise ValueError("content_gate / pooled_context / axis_scalars are written for the Cl(3,0) cloud tokens")
-        self.n_extra = 2 * self.time_embed + self.pooled_context + self.axis_scalars
+        self.n_extra = 2 * self.time_embed + self.pooled_context + (self.axis_scalars + 3 if self.axis_scalars else 0)
         if self.content_gate:
             self.gate = nn.Linear(16, self.content_gate)
             nn.init.zeros_(self.gate.weight)
@@ -555,6 +557,8 @@ class GATrCloudField(_Compilable):
             theta = torch.acos((x * x[:, -1:]).sum(-1).clamp(-1.0, 1.0))               # angle to the axis token, (B, n)
             k = torch.arange(1, self.axis_scalars + 1, device=theta.device, dtype=theta.dtype)
             scalars[:, 1:, at:at + self.axis_scalars] = torch.cos(theta.unsqueeze(-1) * k).to(pose.dtype)
+            at += self.axis_scalars
+            scalars[:, 0, at:at + 3] = torch.einsum("bji,bj->bi", R.float(), x[:, -1]).to(pose.dtype)   # <R e_i, a>
         scalars[..., -2] = t.to(pose.dtype).unsqueeze(1)
         scalars[:, 0, -1] = 1.0
         if self.spherical is None:
