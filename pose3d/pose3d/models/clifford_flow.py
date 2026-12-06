@@ -372,8 +372,8 @@ class CliffordFlow(nn.Module):
         if native_stf is not None and (vector_field != "gatr" or (cond_tokens, pose_tokens) != ("spherecloud", "frame_pin")
                                        or condition_head != "none"):
             raise ValueError("Native STF needs GATr + no condition head + spherecloud tokens + frame_pin pose")
-        if gatr_attention not in ("dot", "cosdir", "cosmv"):
-            raise ValueError(f"gatr_attention must be 'dot', 'cosdir' or 'cosmv', got {gatr_attention!r}")
+        if gatr_attention not in ("dot", "cosdir", "cosmv", "cosvec"):
+            raise ValueError(f"gatr_attention must be 'dot', 'cosdir', 'cosmv' or 'cosvec', got {gatr_attention!r}")
         if (gatr_attention != "dot" or gatr_harmonic_attn_lmax) and (vector_field != "gatr" or pose_tokens != "frame_pin"):
             raise ValueError("--gatr_attention / --gatr_harmonic_attn_lmax act on the frame_pin GATr cloud fields only")
         if gatr_attention != "dot" and gatr_harmonic_attn_lmax:

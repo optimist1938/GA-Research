@@ -128,3 +128,73 @@ def test_champion_recipe_builds():
     q, _ = torch.linalg.qr(torch.randn(2, 3, 3))
     loss = model.compute_loss(torch.randn(2, 3, 224, 224), q * torch.sign(torch.linalg.det(q))[:, None, None])
     assert torch.isfinite(loss)
+
+
+def _angular_gain(mode, channels):
+    """Logit difference between two keys per unit of cosine difference, for a query and keys that are pure vectors in
+    every channel of a head (the same 3-vector direction times one weight per channel, as GATr's first linear layer
+    produces for a pose axis and for cloud directions)."""
+    from pose3d.models.cos_attention import ScaledAttention
+
+    class Old:  # the two things ScaledAttention takes from GATr's attention
+        normalizer = staticmethod(lambda v: v)
+        log_weights = torch.zeros(1, 1, channels)
+
+    attn = ScaledAttention(Old, mode=mode, scale=120.0, max_scale=1000.0, fused=True)
+    seen = {}
+    attn.attend = lambda q, k, v_mv, v_s, valid, bias=None: seen.update(q=q, k=k)
+    torch.manual_seed(0)
+    a = torch.nn.functional.normalize(torch.randn(3), dim=0)               # the query's look direction
+    x = torch.nn.functional.normalize(torch.randn(5, 3), dim=-1)           # five key directions
+    wq, wk = torch.randn(channels), torch.randn(channels).abs()            # per-channel weights (keys: same sign)
+    q_mv, k_mv = torch.zeros(1, 1, 1, channels, 16), torch.zeros(1, 1, 5, channels, 16)
+    q_mv[0, 0, 0, :, 2:5] = wq[:, None] * a
+    q_mv[0, 0, 0, :, 8:11] = torch.randn(channels, 3)                      # a bivector part, as frame_both gives the pose
+    k_mv[0, 0, :, :, 2:5] = wk[None, :, None] * x[:, None, :]
+    attn(q_mv, k_mv, k_mv, torch.zeros(1, 1, 1, 4), torch.zeros(1, 1, 5, 4), torch.zeros(1, 1, 5, 4))
+    logits = (seen['q'] @ seen['k'].transpose(-1, -2))[0, 0, 0] / math.sqrt(seen['q'].shape[-1])
+    cos = x @ a
+    return float(((logits[1:] - logits[0]) / (cos[1:] - cos[0])).abs().mean())
+
+
+def test_cosvec_angular_gain_is_the_nominal_scale_and_cosdir_is_below_it():
+    """cosvec (reports/gatr_ood_fix.md 6.9): the logit is s * cos(angle) with s = 120 exactly (plus GATr's small dot
+    product of the remaining channels); cosdir shares one norm between blades and channels, so its gain is below s."""
+    assert abs(_angular_gain('cosvec', 1) - 120.0) < 1e-2
+    assert abs(_angular_gain('cosvec', 2) - 120.0) < 2.0          # channel 2 adds its plain dot product / sqrt(width)
+    assert _angular_gain('cosdir', 2) < 100.0
+
+
+def test_cosvec_builds_trains_and_is_rotation_equivariant():
+    model = _build(BASE + ['--gatr_attention', 'cosvec', '--gatr_cos_scale', '120', '--gatr_cos_max', '1000'])
+    attn = _scaled(model)
+    assert len(attn) == 1 and attn[0].mode == 'cosvec'
+    q, _ = torch.linalg.qr(torch.randn(2, 3, 3))
+    loss = model.compute_loss(torch.randn(2, 3, 224, 224), q * torch.sign(torch.linalg.det(q))[:, None, None])
+    loss.backward()
+    assert torch.isfinite(loss) and attn[0].log_scale.grad.abs().sum() > 0
+    field = model.vector_field.eval()
+    with torch.no_grad():
+        for p in field.parameters():                                # a non-zero read-out
+            if p.dim() > 1:
+                p.normal_(0, 1 / math.sqrt(p.shape[-1]))
+        torch.manual_seed(1)
+        Q, _ = torch.linalg.qr(torch.randn(3, 3, dtype=torch.float64)); Q = (Q * torch.sign(torch.linalg.det(Q))).float()
+        R, _ = torch.linalg.qr(torch.randn(4, 3, 3)); R = R * torch.sign(torch.linalg.det(R))[:, None, None]
+        width = field.cond_scalars
+        cond = torch.zeros(4, 12, 8 + width)
+        cond[..., 1:4] = torch.nn.functional.normalize(torch.randn(4, 12, 3), dim=-1)
+        cond[..., 8:] = torch.rand(4, 12, width)
+
+        def velocity(R, cond):
+            frame = R.transpose(-1, -2)                             # rows R e1, R e2, R e3
+            pose = torch.zeros(4, 3, 8); pose[:, :, 1:4] = frame    # each axis as a vector and its dual bivector (frame_both)
+            pose[:, :, 4], pose[:, :, 5], pose[:, :, 6] = frame[:, :, 2], -frame[:, :, 1], frame[:, :, 0]
+            return field(pose, torch.full((4,), 0.7), cond, R=R)    # spatial bivector (e12, e13, e23)
+
+        v = velocity(R, cond)
+        turned = cond.clone(); turned[..., 1:4] = cond[..., 1:4] @ Q.T
+        w = velocity(Q @ R, turned)
+        dual = lambda b: torch.stack([b[:, 2], -b[:, 1], b[:, 0]], -1)   # bivector -> axial vector
+        assert v.abs().max() > 1e-4
+        assert torch.allclose(dual(w), dual(v) @ Q.T, atol=2e-4 * float(v.abs().max()))

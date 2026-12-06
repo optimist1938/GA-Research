@@ -512,7 +512,12 @@ class FlowConfig:
     #             replaced by s_h * cos(angle between the queries' and keys' vector + bivector blades), s_h a learnable
     #             inverse temperature per head and block (starts at 30). The champion SYMSOL I model uses it.
     #   "cosmv"   the same with the cosine over all invariant multivector blades (his first variant; weaker).
-    gatr_attention: Literal["dot", "cosdir", "cosmv"] = "dot"
+    #   "cosvec"  cosdir with a true angle (reports/gatr_ood_fix.md, section 6.9): cosdir normalises the vector and
+    #             bivector blades of all channels of a head together, so its angular gain is s_h * rho with rho <= 1
+    #             (measured 0.15-0.85 on the pose token), not s_h. cosvec takes the direction from the vector part of
+    #             the head's first multivector channel only (one 3-vector), so the gain is exactly s_h, as in
+    #             DiT-geobias; all other blades and channels keep GATr's dot product. Same parameters as cosdir.
+    gatr_attention: Literal["dot", "cosdir", "cosmv", "cosvec"] = "dot"
     # With gatr_attention cosdir / cosmv: the start value of the inverse temperature s_h (every head and block) and the
     # cap it is clamped to. 30 / 100 are the SYMSOL I champion's values; the SYMSOL-CHILE bottom-view runs used 120 / 1000
     # (the 7- and 10-gon) and 200 / 1000 (the 13-gon), set there by the environment variables POSE3D_SYMSOL_COS_SCALE /

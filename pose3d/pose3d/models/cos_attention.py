@@ -32,6 +32,8 @@ modes
          softmax of a cosine is monotone ("nearest token"), a learned phi can peak at any angle.
   kadd   weights = softmax(GATr's logits) + phi_h(cos_dir) / tokens: GATr's attention unchanged plus a signed
          kernel term that shares its queries, keys, values and output projection. phi starts at zero.
+  cosvec (added later, section 6.9 of reports/gatr_ood_fix.md) `cosdir` with the direction taken from the vector part
+         of the head's first multivector channel only: the cosine of one true angle, angular gain exactly s_h.
   ktab   `kcos` with the same parameters and the same phi_h, but phi_h is evaluated on `knots` points of [-1, 1]
          once per forward pass (heads x knots x 16 GELUs) and each token pair reads it by linear interpolation:
          two table reads per pair instead of 16 GELUs. The result enters the fused call as an additive bias.
@@ -148,6 +150,18 @@ class ScaledAttention(nn.Module):
                 direction = lambda mv: self.unit(mv[..., blades].flatten(-2))
                 q = join(scale * root * direction(q_mv), q_mv[..., 0], q_dist, q_s)
                 k = join(direction(k_mv), k_mv[..., 0], k_dist, k_s)
+            elif self.mode == "cosvec":
+                # ADDED 2026-12-06 (not optimist1938's code; reports/gatr_ood_fix.md, section 6.9). In `cosdir` the
+                # "direction" is the 6 C numbers (vector and bivector blades of all C channels of a head) under one
+                # norm, so the logit is s * rho * <a, x> with rho <= 1 set by how the norm is shared between blades
+                # and channels: the angular gain is s * rho (measured 0.15 .. 0.85 of s), not s. Here the direction
+                # is the vector part (e1, e2, e3) of the head's FIRST multivector channel only, a single 3-vector, so
+                # the cosine is the cosine of a true angle between two directions and the gain is exactly s_h (what
+                # DiT-geobias has by construction). Every other blade and channel keeps GATr's dot product.
+                vector, others = [2, 3, 4], [0, 8, 9, 10]
+                rest = lambda mv: torch.cat((mv[..., 0, others], mv[..., 1:, _INNER_PRODUCT_WO_TRI_IDX].flatten(-2)), -1)
+                q = join(scale * root * self.unit(q_mv[..., 0, vector]), rest(q_mv), q_dist, q_s)
+                k = join(self.unit(k_mv[..., 0, vector]), rest(k_mv), k_dist, k_s)
             elif self.mode == "ktab":
                 direction = lambda mv: self.unit(mv[..., blades].flatten(-2))
                 bias = self.table(pair(direction(q_mv), direction(k_mv)))
