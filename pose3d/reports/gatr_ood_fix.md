@@ -321,9 +321,39 @@ columns from `high_irreps_benchmark.md`. Evaluation file: `reports/high_irreps/h
 (c_k 0.15-0.17 for all k, c_n no higher than the rest): the samples spread uniformly over the turn, so the axis is
 learned and the turn is not. Validation median 11.1 / 10.8 / 11.1 / 11.1 / 11.0 / 11.1 deg at epochs 1, 2, 4, 6, 8, 10:
 flat from the first epoch. Learned temperatures 101-117. The pose-encoding fix is therefore necessary (D0 vs G1) but not
-sufficient: the same configuration learns the turn when trained on pyr3-6 + pyr8 (F1, 7.5k views per shape) and does
+sufficient: the same configuration learns the turn when trained on pyr3-6 + pyr8 (F1, 10k views per shape, 12 epochs) and does
 not when trained on pyr4-13 at once (10k views per shape, 10 epochs), consistent with G4 (`frame_polar`, pyr4-13)
 stalling. DiT-geobias learns this set from the same data.
+
+
+### 6.4 Third Fable analysis: why H1 stalls (after F1 and H1)
+
+Recipe comparison from the two config dumps: lr 1.41e-4 cosine, batch 64, clip 1.0, no EMA, model flags and views per
+shape (10k) are identical; H1 had more steps (15,625 vs 9,375; F1 left the plateau within ~1,500). Data and code are
+ruled out by G4, which ran F1's own runner and `ngon_bottom` data with pyr4..13 and stalled. **The only difference is
+the training-order set**, and it is confounded: every GATr run that learned the turn had pyr3 in training, every
+pyr4..13 run lacked it. Logged gradient norm is 1.0 (clip active) in every run.
+
+CPU field-only check (no image encoder; synthetic n-gon tokens; twist regression at flow time 0.9; scripts in the
+session scratchpad, `fable2/field_bench.py`, `fable3/`): GATr + `frame_both` trained on 4..13 leaves the plateau by step
+~570 and fits all ten orders (velocity correlation 0.43-0.88); a same-size DiT-geobias is slower (-0.20-0.80). So the
+GATr field can represent and learn ten orders; the bottleneck is in joint training with the image encoder and/or the
+flow-matching loss.
+
+| # | hypothesis | separating test |
+|---|---|---|
+| A | coarse-order bootstrap: low orders, pyr3 above all, drive the escape from the "axis found, turn uniform" plateau | E1 a, b |
+| B | encoder co-adaptation: GATr passes little gradient to token content (content logits 0.02-0.07 nats vs the 120-nat cosine term), so image features sharpen only when coarse orders dominate | E4 |
+| C | interference: high-order images block low-order learning | E1 c |
+| D | too few steps | long run, lowest priority (no sign of leaving in H1) |
+| E | the field cannot branch on ten orders | refuted on CPU |
+
+Proposed next runs (none changes the model, so the probe result 6.4e-5 stands):
+E1 order ladder (F1 runner, `ngon_bottom`, 10k views, 10 epochs: a pyr4,5,6 ~21 min; b pyr3..13 ~61 min; c
+pyr4,5,6,11,12,13 ~35 min); E2 SYMSOL I 10% regression, the `USAGE.md` champion recipe verbatim (defaults 30/100, nside 4,
+grid 7) plus `--pin_pose_encoding frame_both`, single GPU, ~1.2 h, pass <= ~3.5 deg (reference 3.08); E3 H1 warm-started
+from the F1 checkpoint (needs a weights-only load flag), ~50 min; E4 GATr field on the frozen image front end of the
+DiT s120 high-irreps checkpoint (needs a partial load), ~35-50 min. E3 and E4 are diagnostics, never reported results.
 
 
 ## 7. Independent fairness audit
