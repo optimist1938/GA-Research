@@ -17,9 +17,13 @@ Two types of GPU are available in our pool:
   before it is started. The pool does not support cancelling operations, so a launched run
   cannot be stopped.
 * **Stuck runs.** If a launched kernel is still queued (not running) after 15 minutes, re-push the same notebook
-  to another allowed account on the **same kind of accelerator**, and **delete the previous kernel**
+  to another pool account with a free slot on the **same kind of accelerator** (prefer one with more quota left; attach
+  that account's own copies of the datasets, uploading them first if it lacks them), and **delete the previous kernel**
   (`kaggle kernels delete -y <owner>/<slug>`) so the run is not duplicated. Deleting removes a queued kernel; do not
   rely on it to stop one that is already running. Check the re-pushed run still picks up the same code snapshot.
+* **Downgrade after 40 minutes.** If an RTX run has been queued for more than 40 minutes in total across re-pushes,
+  re-push it to 2xT4 instead (and delete the queued RTX kernel). Re-estimate the ETA for T4; the 30-minute approval rule
+  still applies to the new ETA.
 
 ## 2. Writing and mathematics
 
