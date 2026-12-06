@@ -373,6 +373,12 @@ class DataConfig:
     ngon_eval_samples: int = 32
     ngon_eval_views: int = 100
     ngon_eval_batch: int = 16
+    # Roll hold-out (equivariance benchmark, datasets/symsol_roll.py, reports/equivariance_benchmark.md): train only on
+    # the views whose camera roll (azimuth of the symmetry axis in the image) lies in [-symsol_roll_max, symsol_roll_max]
+    # degrees; test on the whole test set, each view labelled with d_min, its SO(3)/G distance to the nearest training
+    # view. The final evaluation then reports the error per d_min bin (EQB_RESULT line). Cone and cylinder only
+    # (--symsol_set 5). None: off.
+    symsol_roll_max: Optional[float] = None
 
 
 @dataclass
@@ -481,6 +487,16 @@ class FlowConfig:
     # own map at 224 px. 14: its last stage runs at stride 1 with dilation 2 (models/encoders.dilate_last_stage; the
     # pretrained weights are kept), so the map is 14x14 and the lift's Gaussian is narrowed in proportion.
     dircloud_grid: int = 7
+    # Polar front end (models/polar_front.py; reports/equivariance_benchmark.md): the image is resampled on a polar grid
+    # (polar_width / 4 radii x polar_width angles) and the ResNet pads the angle axis circularly, so an image roll is a
+    # cyclic shift of the feature map (exact at multiples of 360 * 16 / polar_width degrees). With
+    # cond_tokens=spherecloud the tokens are the cells of the (7, polar_width / 16) polar map (PolarCloudHead) instead
+    # of the HEALPix lift; with --model wignerd the image -> sphere projection reads the same cells (PolarS2Projector).
+    # The last ResNet stage runs dilated (stride 16). Off by default.
+    polar_front: bool = False
+    polar_width: int = 448
+    # sin(beta) of the outermost cell direction is polar_coverage x its radius (r_max = 1, the inscribed circle).
+    polar_coverage: float = 0.9
     # With cond_tokens=dircloud: also feed a constant image-up token (-e2). Breaks P1's exact 90 deg turn
     # symmetry, keeps the flip, and lets the head read in-plane orientation from the ResNet's channels
     # (models/dircloud_head.py; reports/symsol_p1_stall.md).

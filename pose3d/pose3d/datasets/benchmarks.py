@@ -46,8 +46,18 @@ def create_benchmark_datasets(cfg):
         print(f"[timing] ngon {d.symsol_dir}: {len(train)} train ({','.join(train_shapes)}) / {len(val)} test "
               f"({','.join(test_shapes)}) images in {time.time() - t0:.1f}s")
         return train, val
+    roll_max = getattr(d, "symsol_roll_max", None)
     train = Symsol(path, train=True, set_number=d.symsol_set, num_views=d.symsol_train_views,
-                   train_equivalents=d.symsol_nearest_coupling)
+                   train_equivalents=d.symsol_nearest_coupling, roll_max=roll_max)
     val = Symsol(path, train=False, set_number=d.symsol_set, num_views=d.symsol_test_views)
+    if roll_max is not None:
+        # every test view's distance to the training set and its roll (datasets/symsol_roll.py)
+        import numpy as np
+        from pose3d.datasets.symsol_roll import OOD_DEG, d_min, roll_deg
+        val.d_min = np.concatenate([d_min(val.rendered[s], train.rendered[s], s) for s in val.shapes])
+        val.roll = np.concatenate([roll_deg(val.rendered[s], s) for s in val.shapes])
+        print(f"[roll hold-out] roll in [-{roll_max:g}, {roll_max:g}] deg: "
+              + ", ".join(f"{s} {len(train.rendered[s])} train" for s in train.shapes)
+              + f"; {np.mean(val.d_min > OOD_DEG):.2f} of the test views have d_min > {OOD_DEG:g} deg", flush=True)
     print(f"[timing] symsol: {len(train)} train / {len(val)} test images in {time.time() - t0:.1f}s")
     return train, val

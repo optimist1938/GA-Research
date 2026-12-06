@@ -30,6 +30,9 @@ SHAPE_SETS = {
     2: ("sphereX",),
     3: ("cylO",),
     4: ("tetX",),
+    # The roll hold-out of the equivariance benchmark (datasets/symsol_roll.py): the two SYMSOL I shapes whose roll
+    # window does not leak through their symmetry.
+    5: ("cone", "cyl"),
 }
 MAX_EQUIVALENTS = 720
 
@@ -58,17 +61,31 @@ def _read_png(path):
 
 class Symsol(Dataset):
     def __init__(self, root: str, train: bool, set_number: int = 1, num_views=None, workers: int = 16,
-                 train_equivalents: bool = False):
+                 train_equivalents: bool = False, roll_max=None):
         self.train = train
         self.train_equivalents = train_equivalents   # training items also carry rots_eq / n_eq (nearest coupling)
         self.shapes = SHAPE_SETS[set_number]
         path = os.path.join(root, "symsol", "train" if train else "test")
         rotations = np.load(os.path.join(path, "rotations.npz"))
         self.rots, files, cls = [], [], []
+        # Roll hold-out (datasets/symsol_roll.py): with roll_max set, training keeps only the views whose roll is in
+        # [-roll_max, roll_max]; `rendered` keeps every view's rendered pose (index 0) per shape, for d_min.
+        self.rendered, self.index = {}, {}
         for c, name in enumerate(self.shapes):
             r = rotations[name][:num_views]
+            idx = np.arange(len(r))
+            if r.shape[1] == 1 and name in ("cone", "cyl"):
+                # symsol-roll stores only the rendered pose; rebuild the 360 / 720 equivalents
+                from pose3d.datasets.symsol_roll import expand_equivalents
+                r = expand_equivalents(r[:, 0], name)
+            if roll_max is not None and train:
+                from pose3d.datasets.symsol_roll import in_window
+                keep = in_window(r[:, 0], name, roll_max)
+                r, idx = r[keep], idx[keep]
+            self.rendered[name] = to_camera_frame(r[:, 0])
+            self.index[name] = idx
             self.rots.extend(torch.from_numpy(to_camera_frame(r)))
-            files += [os.path.join(path, "images", f"{name}_{i:05d}.png") for i in range(len(r))]
+            files += [os.path.join(path, "images", f"{name}_{i:05d}.png") for i in idx]
             cls += [c] * len(r)
         cache_dir = os.environ.get("SYMSOL_SHARED_CACHE")
         if cache_dir:
