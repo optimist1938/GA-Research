@@ -34,14 +34,26 @@ def make_algebra(algebra_dim: int = 3) -> CliffordAlgebra:
 
 
 def build_optimizer(model, cfg: Config):
+    """One optimiser; optional parameter groups with their own learning rate (both off by default):
+    FlowConfig.gatr_cos_lr_mult (the attention log-temperatures) and TrainConfig.backbone_lr_mult (the image backbone)."""
     params = model.parameters()
-    mult = cfg.flow.gatr_cos_lr_mult
-    if mult != 1.0:   # FlowConfig.gatr_cos_lr_mult: the attention log-temperatures get lr * mult
-        temps = [p for n, p in model.named_parameters() if n.endswith("log_scale") and p.requires_grad]
-        ids = {id(p) for p in temps}
-        params = [{"params": [p for p in model.parameters() if id(p) not in ids]},
-                  {"params": temps, "lr": cfg.effective_lr * mult}]
-        print(f"gatr_cos_lr_mult {mult}: {len(temps)} log-temperature tensors at lr {cfg.effective_lr * mult:.3g}")
+    mult, backbone_mult = cfg.flow.gatr_cos_lr_mult, cfg.train.backbone_lr_mult
+    if mult != 1.0 or backbone_mult != 1.0:
+        named = [(n, p) for n, p in model.named_parameters() if p.requires_grad]
+        temps = [p for n, p in named if n.endswith("log_scale")] if mult != 1.0 else []
+        backbone = ([p for n, p in named if "backbone." in n and not n.endswith("log_scale")]
+                    if backbone_mult != 1.0 else [])
+        ids = {id(p) for p in temps + backbone}
+        params = [{"params": [p for p in model.parameters() if id(p) not in ids]}]
+        if temps:
+            params.append({"params": temps, "lr": cfg.effective_lr * mult})
+            print(f"gatr_cos_lr_mult {mult}: {len(temps)} log-temperature tensors at lr {cfg.effective_lr * mult:.3g}")
+        if backbone:
+            params.append({"params": backbone, "lr": cfg.effective_lr * backbone_mult})
+            print(f"backbone_lr_mult {backbone_mult}: {len(backbone)} backbone tensors at lr "
+                  f"{cfg.effective_lr * backbone_mult:.3g}")
+        elif backbone_mult != 1.0:
+            raise ValueError("--backbone_lr_mult: the model has no trainable parameters under a module named 'backbone'")
     if cfg.train.optimizer == "sgd":
         return torch.optim.SGD(params, lr=cfg.effective_lr, momentum=cfg.train.momentum,
                                nesterov=cfg.train.nesterov)

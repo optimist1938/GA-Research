@@ -187,6 +187,12 @@ class TrainConfig:
     # Global gradient-norm clip; 0 turns it off. 1.0 is part of the flow recipes; Image2Sphere trains unclipped,
     # and with SGD at lr 1e-3 the clip starves its updates (loss stuck near uniform after 40 epochs).
     grad_clip: float = 1.0
+    # Learning-rate multiplier for the pretrained image backbone (every parameter under a module named `backbone`),
+    # for any model: the backbone gets lr * backbone_lr_mult, heads and vector field keep lr; one schedule for both (the cosine
+    # schedule's floor, 5 % of the base lr, is shared, so late in a run the ratio is above the multiplier).
+    # 1.0: off (one learning rate, as before). A model-agnostic recipe option: when used in a comparison it must be
+    # set identically for every model compared (CLAUDE.md 5.1, rule 6).
+    backbone_lr_mult: float = 1.0
 
 
 @dataclass
@@ -598,6 +604,12 @@ class FlowConfig:
     # (x_j a cloud direction, R e_i a pose axis) are formed by the field's own geometric products. Exactly
     # SO(3)-equivariant; adds one input channel to GATr's first linear layer. 0: off.
     gatr_axis_channel: int = 0
+    # With gatr_axis_channel: write the axis channel on the pose token only (zero on the cloud tokens). On every token
+    # the constant axis is part of every key's direction, so cosine attention can tell cloud tokens apart less: the pose
+    # token's measured angular gain in block 1 falls from 24-78 to 13-42 at the start and to 4-17 after training
+    # (reports/gatr_ood_fix.md, section 6.9). On the pose token alone the cloud keys stay the pure directions x_j, and
+    # the pose token still holds R e_i and e3 together, which is all the axis part of the flow needs. Equivariant as above.
+    gatr_axis_pose_only: bool = False
     # With pose_tokens=frame_pin: give every condition token the spherical harmonics (l <= L) of its vector part in
     # the current pose's frame as extra invariant scalars (49 for L = 6): explicit high angular frequencies in the
     # pose for the GATr field (the test of reports/frequency_hypothesis_ru.md). 0 = off.
