@@ -89,16 +89,42 @@ views per shape. Overall = pooled over the 25,000 test images; class mean = mean
 |---|---|---|---|---|---|---|---|---|
 | **GATr-cos + `frame_both`** (`saudic/umx3d-symsol-gatr-t4x2-b`) | 1.45 | 2.63 | 18.97 | 0.72 | 1.05 | **1.48** | 4.97 | 0.841 |
 | DiT-geobias s120 (`alexgvr1027/umx3d-symsol-dit-t4x2-f`) | running | | | | | | | |
-| *reference:* GATr-cos, old `frame` encoding, 4xL4 (champion, `USAGE.md`) | 3.17 | 16.52 | 13.79 | 0.69 | 1.12 | 3.08 | 7.06 | 0.766 |
+| *reference:* **GATr-cos, old `frame` encoding, step lr (x0.1 at epoch 30), 4xL4** (`stefanychaik/symsol-gatr-spherecloud-cosdir-h8-step30`, best existing GATr-cos result) | 1.54 | 2.48 | 2.23 | 0.69 | 0.92 | 1.29 | 1.57 | 0.954 |
+| *reference:* GATr-cos, old `frame` encoding, 4xL4 cosine lr (champion, `USAGE.md`) | 3.17 | 16.52 | 13.79 | 0.69 | 1.12 | 3.08 | 7.06 | 0.766 |
 | *reference:* DiT-geobias **s30**, step lr, 4xL4 (`stefanychaik/...-step30-l4x4`) | 3.04 | 3.37 | 4.46 | 0.74 | 0.86 | 1.33 | 2.49 | 0.863 |
 
-The two reference rows differ in more than the model (hardware, and for the DiT row the temperature and the
+The reference rows differ in more than the model (hardware, and for the DiT row the temperature and the
 schedule); they are context, not the comparison.
 
 GATr-cos + `frame_both` validation median per shape (1 sample, every 10 epochs; tet, cube, icosa, cone, cyl):
 epoch 10: 4.06, 8.48, 31.05, 2.95, 2.04; epoch 20: 2.88, 2.91, 30.97, 1.88, 1.34; epoch 30: 1.62, 2.53, 27.70, 0.97,
 0.92; epoch 40: 1.22, 1.49, 16.62, 0.83, 0.81. The icosahedron leaves its plateau (~31 deg) only after epoch 30 and is
 still falling at the end of the schedule.
+
+### 4.2 Why the icosahedron differs: the learning-rate schedule
+
+The best existing GATr-cos result on SYMSOL I 10 % is `stefanychaik/symsol-gatr-spherecloud-cosdir-h8-step30`
+(2026-11-15, run `symsol1_10pct_gatr_spherecloud_cosdir_h8_step30_adamw_l4x4`): overall 1.29, icosa 2.23. From its
+kernel source and log it is the same model and recipe as the champion and as this report's GATr run (cosine-directed
+attention switched on by the old `POSE3D_SYMSOL_ATTENTION=cosdir`, inverse temperature started at 30, HEALPix nside 4,
+7 x 7 grid, 8 heads, global batch 64, effective lr 1.41e-4, 40 epochs, seed 0), except:
+
+| run | lr schedule | pose encoding | hardware | icosa | overall |
+|---|---|---|---|---|---|
+| `stefanychaik/...-step30` | step, lr x0.1 at epoch 30 | `frame` | 4xL4 (16 images per GPU) | 2.23 | 1.29 |
+| `arynabiaroza/...-cosdir-h8` (champion) | cosine | `frame` | 4xL4 | 13.79 | 3.08 |
+| this report (`saudic/umx3d-symsol-gatr-t4x2-b`) | cosine | `frame_both` | 2xT4 (32 per GPU, fp16 ResNet) | 18.97 | 1.48 |
+
+The first two rows differ only in the schedule (same encoding, hardware and code generation, one day apart), and the
+icosahedron goes from 13.79 to 2.23. In the step run the pooled validation median falls from ~2.5 to ~1.27 deg exactly at
+the epoch-30 step. Both cosine runs leave the icosahedron near its plateau. So the schedule, not the pose encoding or the
+hardware, is the most likely cause of the bad icosahedron here (single seeds; not yet a controlled test with
+`frame_both`). The DiT-geobias s30 reference (1.33, icosa 4.46) also used the step-30 schedule.
+
+Proposed next pair (not launched; needs the user's approval): the same two models of this report, GATr-cos +
+`frame_both` and DiT-geobias s120, both with `--lr_schedule step --lr_step_epochs 30` instead of cosine, everything else
+unchanged, seed 0, 2xT4. ETA ~2.5 h each from the GATr run here (~2 min per epoch after a 20 min first epoch, plus the
+final evaluation), in parallel on two accounts.
 
 Against the old-encoding champion (same recipe, different hardware and pose encoding): `frame_both` passes the
 regression gate of `gatr_ood_fix.md` (overall 1.48 <= 3.5) and is much better on the cube (2.63 vs 16.52) and the
