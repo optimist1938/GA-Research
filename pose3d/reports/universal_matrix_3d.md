@@ -151,7 +151,7 @@ particular depends on when it leaves its plateau, so it is the least stable cell
 
 ### 4.3 Planned: B1, the size-matched step-schedule pair (universal plan, `reports/universal_gatr_plan.md` row B1)
 
-**Launched with the user's approval** (20:39 UTC). GATr: `alexgvr1027/umx3d-b1-symsol-gatr-step30-t4x2-b` (first
+**Launched with the user's approval** (20:39 UTC); **both done** by 23:57 UTC. GATr: `alexgvr1027/umx3d-b1-symsol-gatr-step30-t4x2-b` (first
 pushed to account4 as `saudic/umx3d-b1-symsol-gatr-step30-t4x2`, queued 17 min, deleted and re-pushed to account13 at
 20:57; running by 21:13). DiT: `stefanychaik/umx3d-b1-symsol-ditsmall-step30-t4x2`, running since ~20:40. Both models small and size-matched, the Nov 15 setting: SYMSOL I 10 %, 40
 epochs, `--lr_schedule step --lr_step_epochs 30 --warmup_epochs 0` (lr x0.1 at epoch 30), inverse temperature 30 for
@@ -166,6 +166,37 @@ Parameter counts (built on CPU from the exact flags, `python -m pose3d` config, 
 
 The 1.16 M default DiT is not used. Kernels: see above. ETA on 2xT4: GATr ~2.4 h (the cosine twin
 took ~2.4 h), DiT ~4.2 h (the s120 twin ran ~6 min per epoch; it was not faster than GATr on 2xT4).
+
+**B1 results** (final evaluation, 32 samples per image, 5,000 test views per shape; median error in deg; seed 0,
+**single seed** each; 2xT4; both runs' config dumps confirm `lr_schedule='step', lr_step_epochs=30`, s = 30):
+
+| model (vector field params) | tet | cube | icosa | cone | cyl | overall | class mean | acc@15 |
+|---|---|---|---|---|---|---|---|---|
+| GATr-cos + `frame_both` (96,177) | **1.44** | **2.20** | 11.62 | 0.72 | 1.08 | 1.43 | 3.41 | **0.880** |
+| DiT-geobias small, s = 30 (97,270) | 3.06 | 4.20 | **4.44** | 0.72 | **0.83** | **1.35** | **2.65** | 0.851 |
+
+Validation median per shape (1 sample; tet, cube, icosa, cone, cyl):
+
+| epoch | GATr-cos + `frame_both` | DiT-geobias small |
+|---|---|---|
+| 10 | 5.25, 5.78, 30.95, 3.43, 2.75 | 7.02, 8.00, 30.99, 3.66, 3.03 |
+| 20 | 3.51, 2.74, 30.95, 2.15, 1.83 | 4.12, 3.99, 22.59, 1.87, 1.52 |
+| 30 | 2.80, 3.46, 22.69, 2.13, 1.42 | 3.12, 2.65, 3.38, 1.79, 1.14 |
+| 40 | 1.23, 1.39, 9.23, 0.81, 0.83 | 1.42, 1.52, 2.25, 0.83, 0.68 |
+
+Reading (single seed each, so per-shape margins below a few degrees are not established):
+
+* The step schedule helps GATr on the icosahedron (18.97 with cosine, 11.62 with step), as section 4.2 predicted, and
+  GATr keeps its lead on the tetrahedron and cube (about half DiT's error). Cone ties; cylinder slightly favours DiT.
+* The icosahedron is still GATr's failure: it stays on the ~31 deg plateau until about epoch 25 and is still falling
+  at epoch 40 (validation 22.7 at epoch 30, 9.2 at 40), while the size-matched DiT leaves the plateau by epoch 20 and
+  ends at 4.44. So with matched size, schedule, temperature, data, seed and hardware, GATr does **not** yet meet "at
+  least as good as DiT on every shape" on SYMSOL I: it fails on the icosahedron (11.6 vs 4.4), and the class mean
+  favours DiT (3.41 vs 2.65). The pooled median is close (1.43 vs 1.35).
+* The Nov 15 GATr run (old `frame` encoding, 4xL4, 16 images per GPU, bf16 ResNet) reached icosa 2.23 with the same
+  schedule. What is left between it and B1 GATr is the encoding (`frame` vs `frame_both`), the hardware / per-GPU batch
+  (and the fp16 ResNet on T4), the code version and the seed. Which of these delays the icosahedron's escape is not
+  separated yet.
 
 ## 5. Checklist (CLAUDE.md 5.4)
 
