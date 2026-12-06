@@ -505,7 +505,7 @@ T4; R2 does not have it).
 | S2 | S1 + `--gatr_content_gate` | **collapsed** |
 | S3 `[DIAGNOSTIC - NOT A METHOD]` | `--gatr_axis_scalars 1`: cos of the angle to the camera axis as an extra scalar (tests whether axis access is causal; Fable proposed K=8, reduced to K=1 because higher harmonics are a hard ban) | **collapsed** |
 | S4 | `--gatr_content_gate --gatr_time_embed 8 --gatr_pooled_context` (DiT-like stabilisers, no axis input) | **collapsed** |
-| C0 | DiT-geobias s=120 at matched size (0.097 M), full 10 epochs: positive control for the 5-epoch screen | queued |
+| C0 | DiT-geobias s=120 at matched size (0.097 M), full 10 epochs: positive control for the 5-epoch screen | **solves** (see below) |
 
 Results (median error in degrees on the dev orders after epoch 5; guessing the turn gives 90/n = 22.5 / 15 / 10 / 7.5):
 
@@ -516,7 +516,20 @@ Results (median error in degrees on the dev orders after epoch 5; guessing the t
 | S1 axis channel | 22.26 | 15.03 | 10.12 | 7.70 | 3.19, 2.38, 2.37, 2.36, 2.35 | collapsed |
 | S3 `[DIAGNOSTIC]` cos to camera axis | 22.39 | 15.08 | 10.03 | 7.70 | 3.12, 2.37, 2.36, 2.35, 2.35 | collapsed |
 
-Both sit exactly at the guessing level (A_n about 0 on every dev order). Neither the raw camera-axis channel nor the
+C0, matched DiT-geobias control (0.097 M, s = 120, full 10-epoch cosine run, 2xT4, about 4 h 40 min):
+
+| epoch | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| class-mean validation median (deg) | 15.00 | 14.40 | 14.52 | 5.62 | 1.86 | 1.40 | 0.95 | 0.97 | 0.73 | 0.63 |
+| train loss | 2.77 | 2.38 | 2.36 | 2.29 | 2.18 | 2.12 | 2.10 | 2.08 | 2.07 | 2.06 |
+
+Final dev read-out (100 images, 32 samples): median error 0.68 / 0.66 / 0.53 / 0.66 deg and A_n 0.97 / 0.97 / 0.89 / 0.79
+on pyr4 / 6 / 9 / 12 (A_n is the n-fold alignment score of `engine/ngon_eval.py`; 1 means all predicted modes sit on the
+n symmetric poses). DiT sits on the same plateau as GATr for three epochs and leaves it during epoch 4 (train loss 2.29).
+So the 5-epoch screen can detect an escape (DiT is already at 1.86 deg after epoch 5), and the matched-size DiT solves
+the benchmark that every GATr variant so far fails. Single seed.
+
+The four GATr runs above sit exactly at the guessing level (A_n about 0 on every dev order). Neither the raw camera-axis channel nor the
 DiT-style stabilisers move GATr off the plateau within 5 epochs. The diagnostic S3 also collapses: even handing the
 field the angle to the camera axis directly does not help, so the missing axis access of 6.5 is not the cause (the
 position code is a symptom). Both runs finished faster than estimated (about 1 h 50 min).
