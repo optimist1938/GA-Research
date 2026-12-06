@@ -51,6 +51,10 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
   two at once). With the user's OK it now runs on **2xT4** (`elizavetak0zlova/gatr-hirr-e1a-456-t4x2`), DDP + SyncBN,
   global batch 64, otherwise the same recipe; ETA ~1.2-1.6 h. Hardware differs from F1/H1 (RTX), noted for comparison.
   Epoch 1 took 31 min (T4 ~14x slower than RTX), so the run needs ~5 h; at epoch 1 still at the ring guess (expected).
+* 11:48 UTC: **E1a leaves the plateau.** GATr-cos + frame_both trained on pyr4,5,6 only (no pyr3), 2xT4: validation
+  median at epoch 4 is 2.51 deg (pyr4 / 5 / 6: 2.74 / 2.72 / 2.13; ring guess 22.5 / 18 / 15). As predicted by Fable
+  before the result (training-set gain 0.60): pyr3 is not needed; what H1 lacks is a training set dominated by
+  orders whose turn pays off. Final numbers at ~13:15 UTC.
 * 11:22 UTC: launched **R1-MS** (6.6): multi-scale heads (start 5..120) + lr x10 on the temperatures, dev run on
   pyr4..13, RTX, ETA ~45 min once running.
 
