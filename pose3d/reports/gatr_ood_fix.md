@@ -497,9 +497,9 @@ T4; R2 does not have it).
 
 | run | change on top of cos + `frame_both` | status |
 |---|---|---|
-| S1 | `--gatr_axis_channel 2`: the optical-axis multivector (vector e3 and its dual bivector) copied as an extra channel of every token; nothing precomputed | queued |
+| S1 | `--gatr_axis_channel 2`: the optical-axis multivector (vector e3 and its dual bivector) copied as an extra channel of every token; nothing precomputed | **collapsed** |
 | S2 | S1 + `--gatr_content_gate` | **collapsed** |
-| S3 `[DIAGNOSTIC - NOT A METHOD]` | `--gatr_axis_scalars 1`: cos of the angle to the camera axis as an extra scalar (tests whether axis access is causal; Fable proposed K=8, reduced to K=1 because higher harmonics are a hard ban) | queued |
+| S3 `[DIAGNOSTIC - NOT A METHOD]` | `--gatr_axis_scalars 1`: cos of the angle to the camera axis as an extra scalar (tests whether axis access is causal; Fable proposed K=8, reduced to K=1 because higher harmonics are a hard ban) | **collapsed** |
 | S4 | `--gatr_content_gate --gatr_time_embed 8 --gatr_pooled_context` (DiT-like stabilisers, no axis input) | **collapsed** |
 | C0 | DiT-geobias s=120 at matched size (0.097 M), full 10 epochs: positive control for the 5-epoch screen | queued |
 
@@ -509,9 +509,13 @@ Results (median error in degrees on the dev orders after epoch 5; guessing the t
 |---|---|---|---|---|---|---|
 | S2 axis channel + gate | 22.04 | 15.11 | 10.15 | 7.71 | 3.07, 2.37, 2.34, 2.34, 2.34 | collapsed |
 | S4 stabiliser bundle | 22.25 | 14.91 | 10.01 | 7.82 | 3.26, 2.37, 2.35, 2.34, 2.34 | collapsed |
+| S1 axis channel | 22.26 | 15.03 | 10.12 | 7.70 | 3.19, 2.38, 2.37, 2.36, 2.35 | collapsed |
+| S3 `[DIAGNOSTIC]` cos to camera axis | 22.39 | 15.08 | 10.03 | 7.70 | 3.12, 2.37, 2.36, 2.35, 2.35 | collapsed |
 
 Both sit exactly at the guessing level (A_n about 0 on every dev order). Neither the raw camera-axis channel nor the
-DiT-style stabilisers move GATr off the plateau within 5 epochs. Both runs finished faster than estimated (about 1 h 50 min).
+DiT-style stabilisers move GATr off the plateau within 5 epochs. The diagnostic S3 also collapses: even handing the
+field the angle to the camera axis directly does not help, so the missing axis access of 6.5 is not the cause (the
+position code is a symptom). Both runs finished faster than estimated (about 1 h 50 min).
 
 Equivariance probe (field error, float32): S1 1.7e-5, S2 3.2e-5, S3 1.7e-5, S4 2.8e-5. Any bottom-view win must still
 pass SYMSOL I and tilt30 (CLAUDE.md 5.4).
