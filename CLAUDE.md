@@ -23,7 +23,9 @@ Two types of GPU are available in our pool:
   rely on it to stop one that is already running. Check the re-pushed run still picks up the same code snapshot.
 * **Downgrade after 40 minutes.** If an RTX run has been queued for more than 40 minutes in total across re-pushes,
   re-push it to 2xT4 instead (and delete the queued RTX kernel). Re-estimate the ETA for T4; the 30-minute approval rule
-  still applies to the new ETA.
+  still applies to the new ETA. `gpu_pool/launcher.py --accelerator t4` (machine shape `NvidiaTeslaT4`) gives the
+  2xT4 machine; a single-process (`--no-ddp`) runner uses only one of the two GPUs, so pass `--ddp` (and `--sync_bn`)
+  to use both.
 
 ## 2. Writing and mathematics
 
