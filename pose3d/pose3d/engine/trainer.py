@@ -352,7 +352,7 @@ def train(model, train_loader, val_loader, optimizer, scheduler, criterion, run,
                 end = i + 1
                 break
 
-    if end < n_epochs:
+    if end < n_epochs and not cfg.run.stop_final_eval:
         if is_main():
             print(f"SEGMENT_DONE: epochs {start + 1}..{end} of {n_epochs}; continue with --resume_from", flush=True)
         return None

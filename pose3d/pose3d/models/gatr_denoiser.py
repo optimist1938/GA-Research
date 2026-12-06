@@ -438,7 +438,7 @@ class GATrCloudField(_Compilable):
                  harmonic_attn_lmax: int = 0, harmonic_attn_lmin: int = 2, attention: str = "dot",
                  cos_scale: float = 30.0, cos_max: float = 100.0,
                  time_embed: int = 0, content_gate: int = 0, pooled_context: int = 0, axis_scalars: int = 0,
-                 dense_linear: bool = False, compile: bool = False):
+                 axis_channel: int = 0, dense_linear: bool = False, compile: bool = False):
         super().__init__()
         GATr = _import_gatr()
         self.cond_scalars = cond_scalars
@@ -456,6 +456,17 @@ class GATrCloudField(_Compilable):
         #     where the token sits relative to the camera axis, as invariant scalars. The pose token gets the three
         #     inner products <R e_i, a>, i = 1..3 (the camera axis in the object's frame). Both are inner products of
         #     vectors the field already receives, so nothing is added but a shorter path.
+        #   axis_channel (FlowConfig.gatr_axis_channel; no scalar is added): the multivector of the axis token a (the
+        #     LAST condition token, the optical axis e3 of the sphere cloud) is copied, raw, into a 4th multivector
+        #     channel of EVERY token, the pose token included. 1: as it is (a vector). 2: the vector plus its dual
+        #     bivector a e123 (the frame_both layout of the pose axes). No inner product is precomputed: the field
+        #     itself forms <x_j, a> and <R e_i, a> with its geometric products and attention. Turning the cloud, the
+        #     axis token and the pose together turns the channel with them, so the field stays exactly equivariant.
+        self.axis_channel = int(axis_channel)
+        if self.axis_channel not in (0, 1, 2):
+            raise ValueError("axis_channel must be 0 (off), 1 (vector) or 2 (vector and dual bivector)")
+        if self.axis_channel and cond_mv != 8:
+            raise ValueError("axis_channel is written for the Cl(3,0) cloud tokens")
         self.time_embed, self.content_gate = int(time_embed), int(content_gate)
         self.pooled_context, self.axis_scalars = int(pooled_context), int(axis_scalars)
         if max(self.content_gate, self.pooled_context) > cond_scalars:
@@ -477,7 +488,7 @@ class GATrCloudField(_Compilable):
         cond_scalars = cond_scalars + n_harm
         self.cond_mv = cond_mv   # 8: Cl(3,0) condition multivectors (embedded); 16: already PGA (PointGATrEncoder)
         self.net = GATr(
-            in_mv_channels=3, out_mv_channels=1, hidden_mv_channels=mv_channels,
+            in_mv_channels=3 + bool(self.axis_channel), out_mv_channels=1, hidden_mv_channels=mv_channels,
             in_s_channels=cond_scalars + 2 + self.n_extra, out_s_channels=None, hidden_s_channels=s_channels,
             attention={"num_heads": num_heads}, mlp={}, num_blocks=num_blocks,
         )
@@ -531,8 +542,14 @@ class GATrCloudField(_Compilable):
             harm = o3.spherical_harmonics(list(range(self.pose_lmax + 1)), u, normalize=True,
                                           normalization="component")
             cond = torch.cat([cond, harm], dim=-1)
-        mv = pose.new_zeros(b, 1 + n, 3, 16)
-        mv[:, 0, :, self._pga_index] = pose
+        mv = pose.new_zeros(b, 1 + n, 3 + bool(self.axis_channel), 16)
+        mv[:, 0, :3, self._pga_index] = pose
+        if self.axis_channel:   # the axis token's multivector on every token (channel 3)
+            axis = cond[:, -1:, :8].to(pose.dtype)
+            if self.axis_channel == 2:   # plus the dual bivector of its vector part: (a3, -a2, a1) on e12, e13, e23
+                axis = axis.clone()
+                axis[..., 4], axis[..., 5], axis[..., 6] = cond[:, -1:, 3], -cond[:, -1:, 2], cond[:, -1:, 1]
+            mv[:, :, 3, self._pga_index] = axis
         if self.cond_mv == 16:
             mv[:, 1:, 0] = cond[..., :16]
         else:

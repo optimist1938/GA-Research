@@ -46,7 +46,8 @@ def _clifford_flow(cfg: Config, algebra) -> nn.Module:
         gatr_harmonic_attn_lmin=fl.gatr_harmonic_attn_lmin,
         gatr_final_norm=fl.gatr_final_norm,
         gatr_cloud=dict(time_embed=fl.gatr_time_embed, content_gate=fl.dircloud_scalars * fl.gatr_content_gate,
-                        pooled_context=fl.dircloud_scalars * fl.gatr_pooled_context, axis_scalars=fl.gatr_axis_scalars),
+                        pooled_context=fl.dircloud_scalars * fl.gatr_pooled_context, axis_scalars=fl.gatr_axis_scalars,
+                        axis_channel=fl.gatr_axis_channel),
         native_stf=(dict(stf_lmax=fl.gatr_native_stf_lmax, stf_channels=fl.gatr_native_stf_channels)
                     if fl.gatr_native_stf else None),
         mlp_heads=f.mlp_heads,

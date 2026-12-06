@@ -124,6 +124,11 @@ class RunConfig:
     # End this session after this epoch (a planned segment of a run longer than one Kaggle session), saving the
     # per-epoch checkpoint; the next session continues with --resume_from. 0: train to n_epochs.
     stop_after_epoch: int = 0
+    # With stop_after_epoch < n_epochs: run the final evaluation (for the n-gon data: the .final.pth weights and the
+    # NGON lines per test shape) on the model as it is after that epoch, instead of ending with SEGMENT_DONE. This is
+    # the short screening run of reports/gatr_ood_fix.md: the first epochs of the full run, same learning-rate schedule,
+    # scored like a finished run. Off: stop_after_epoch behaves as before.
+    stop_final_eval: bool = False
     # Also end the session (after saving the per-epoch checkpoint) once another epoch would no longer fit in this many
     # hours since the start of training, so a run longer than Kaggle's 12-hour session ends between epochs instead of
     # being killed by Kaggle. The run continues with --resume_from. 0: off.
@@ -579,6 +584,15 @@ class FlowConfig:
     gatr_content_gate: bool = False
     gatr_pooled_context: bool = False
     gatr_axis_scalars: int = 0
+    # The camera's optical axis as a raw multivector channel (same field and tokens as the four options above; CLAUDE.md
+    # 5.3). The sphere cloud's last token is the optical axis e3; the plain field can reach it only by attention, and
+    # at inverse temperature ~120 the pose token gives it <= 1 % weight (reports/gatr_ood_fix.md 6.5), so the image
+    # encoder ends up writing "angle to the axis" into the token content. 1: that token's multivector (the vector e3)
+    # is copied into a 4th multivector channel of every token, the pose token included; 2: the vector plus its dual
+    # bivector e3 e123 (the frame_both layout). Nothing is precomputed: inner products such as <x_j, e3> or <R e_i, e3>
+    # (x_j a cloud direction, R e_i a pose axis) are formed by the field's own geometric products. Exactly
+    # SO(3)-equivariant; adds one input channel to GATr's first linear layer. 0: off.
+    gatr_axis_channel: int = 0
     # With pose_tokens=frame_pin: give every condition token the spherical harmonics (l <= L) of its vector part in
     # the current pose's frame as extra invariant scalars (49 for L = 6): explicit high angular frequencies in the
     # pose for the GATr field (the test of reports/frequency_hypothesis_ru.md). 0 = off.

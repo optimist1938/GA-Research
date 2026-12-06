@@ -383,7 +383,8 @@ class CliffordFlow(nn.Module):
         gatr_cloud = {k: v for k, v in (gatr_cloud or {}).items() if v}
         if gatr_cloud and (vector_field != "gatr" or pose_tokens != "frame_pin" or cond_tokens != "spherecloud"
                            or native_stf is not None):
-            raise ValueError("--gatr_time_embed / --gatr_content_gate / --gatr_pooled_context / --gatr_axis_scalars need "
+            raise ValueError("--gatr_time_embed / --gatr_content_gate / --gatr_pooled_context / --gatr_axis_scalars / "
+                             "--gatr_axis_channel need "
                              "--vector_field gatr, --pose_tokens frame_pin, --cond_tokens spherecloud, no native STF")
         if pin_pose_encoding not in ("frame", "quat", "quat_frame_seed", "frame_polar", "frame_both"):
             raise ValueError(f"pin_pose_encoding must be 'frame', 'quat', 'quat_frame_seed', 'frame_polar' or 'frame_both', "
