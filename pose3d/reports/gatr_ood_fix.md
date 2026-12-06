@@ -55,6 +55,10 @@ launches and log parsing are mechanical work done separately. Every GPU run is l
   median at epoch 4 is 2.51 deg (pyr4 / 5 / 6: 2.74 / 2.72 / 2.13; ring guess 22.5 / 18 / 15). As predicted by Fable
   before the result (training-set gain 0.60): pyr3 is not needed; what H1 lacks is a training set dominated by
   orders whose turn pays off. Final numbers at ~13:15 UTC.
+* 13:08 UTC: **E1a final** (`elizavetak0zlova/gatr-hirr-e1a-456-t4x2`, 2xT4): GATr-cos + frame_both trained on pyr4,5,6
+  only reaches 0.65 / 0.66 / 0.67 deg (sample median, 32 samples; ring guess 22.5 / 18 / 15), final pooled median
+  0.53 deg. pyr3 is not needed. R2-gate: race launch over accounts 5, 9, 15, 11 (`gpu_pool/race_launch.py`), all four
+  copies queued since 12:49 UTC; the first watcher process died at 13:05 and was restarted in watch-only mode.
 * 12:06 UTC: **R1-MS null** (6.6): multi-scale heads with movable temperatures stay at the ring guess on pyr4..13.
 * 11:22 UTC: launched **R1-MS** (6.6): multi-scale heads (start 5..120) + lr x10 on the temperatures, dev run on
   pyr4..13, RTX, ETA ~45 min once running.

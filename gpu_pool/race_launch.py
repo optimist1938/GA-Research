@@ -74,10 +74,11 @@ def status(account: str, ref: str) -> str:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("--notebook", required=True)
-    p.add_argument("--title", required=True)
+    p.add_argument("--notebook")
+    p.add_argument("--title")
+    p.add_argument("--watch", help="resume a race without pushing: account=owner/slug,account=owner/slug,...")
     p.add_argument("--accelerator", default="rtx6000")
-    p.add_argument("--accounts", required=True, help="comma-separated pool account names, e.g. account5,account9")
+    p.add_argument("--accounts", help="comma-separated pool account names, e.g. account5,account9")
     p.add_argument("--dataset", action="append", default=[], help="owner/slug; {user} = the account's user name")
     p.add_argument("--no-internet", action="store_true")
     p.add_argument("--min-hours", type=float, default=0.6)
@@ -86,7 +87,9 @@ def main():
     a = p.parse_args()
 
     copies = {}
-    for acct in a.accounts.split(","):
+    if a.watch:
+        copies = dict(item.split("=", 1) for item in a.watch.split(","))
+    for acct in ([] if a.watch else a.accounts.split(",")):
         try:
             user = user_of(acct)
             ref = push(acct, user, a)
