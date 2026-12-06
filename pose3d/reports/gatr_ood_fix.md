@@ -481,6 +481,31 @@ Learned temperatures at the end (per block, head 0..7): block 0 5.2 7.9 13.3 19.
 120 to 83-122, middle heads drifted), and wide heads existed from the start, yet the model stays at the ring guess.
 **Wider attention alone does not fix the stall**; the locality of attention is not sufficient as an explanation.
 
+### 6.7 R2: zero-initialised content gate (dev run, 2xT4, running)
+
+`elizavetak0zlova/gatr-hirr-r2-gate-t4x2`, launched 13:12 UTC 2026-12-06: GATr-cos + `frame_both` + `--gatr_content_gate`
+(the image content enters through a gate that starts at zero, the analogue of DiT's adaLN-Zero), dev protocol of section
+6.6, full 10 epochs, DDP over 2xT4. Result pending.
+
+### 6.8 Screening batch S1-S4 + C0 (designed by Fable, 2xT4, launched 14:10 UTC 2026-12-06, commit `a187cc18fa`)
+
+Screening protocol, fixed before launch: dev protocol of 6.6 (train pyr4..13, 4,000 views, seed 0, dev pyr4/6/9/12 only),
+10-epoch cosine schedule stopped after epoch 5 (`--stop_after_epoch 5 --stop_final_eval`). SOLVES: pooled dev median
+below 6 deg, or epoch train loss at most 2.30 with a drop of at least 0.03. COLLAPSED: median 10.5-13 deg at every epoch,
+train loss at least 2.32. Anything else is rerun for 10 epochs. GATr runs add `--backbone_fp16_fallback` (fp16 ResNet on
+T4; R2 does not have it).
+
+| run | change on top of cos + `frame_both` | status |
+|---|---|---|
+| S1 | `--gatr_axis_channel 2`: the optical-axis multivector (vector e3 and its dual bivector) copied as an extra channel of every token; nothing precomputed | queued |
+| S2 | S1 + `--gatr_content_gate` | running |
+| S3 `[DIAGNOSTIC - NOT A METHOD]` | `--gatr_axis_scalars 1`: cos of the angle to the camera axis as an extra scalar (tests whether axis access is causal; Fable proposed K=8, reduced to K=1 because higher harmonics are a hard ban) | queued |
+| S4 | `--gatr_content_gate --gatr_time_embed 8 --gatr_pooled_context` (DiT-like stabilisers, no axis input) | queued |
+| C0 | DiT-geobias s=120 at matched size (0.097 M), full 10 epochs: positive control for the 5-epoch screen | queued |
+
+Equivariance probe (field error, float32): S1 1.7e-5, S2 3.2e-5, S3 1.7e-5, S4 2.8e-5. Any bottom-view win must still
+pass SYMSOL I and tilt30 (CLAUDE.md 5.4).
+
 ## 7. Independent fairness audit
 
 (not started)
