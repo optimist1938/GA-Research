@@ -9,7 +9,8 @@
 #align(center)[
   #text(size: 17pt, weight: "bold")[GATr on high-order symmetries: full state of the investigation] \
   #v(2pt)
-  #text(fill: luma(90))[6 December 2026 · branch `gatr-ood-fix` · all results one seed]
+  #text(fill: luma(90))[6 December 2026 · branch `gatr-ood-fix` · all results one seed] \
+  #text(size: 9pt)[Repository (public): #link("https://github.com/optimist1938/GA-Research/tree/gatr-ood-fix")[github.com/optimist1938/GA-Research/tree/gatr-ood-fix] · all sources in §9]
 ]
 
 #note[
@@ -175,3 +176,33 @@ gradient immediately, while the turn is still unreadable, and is reshaped into w
   numerically after every change); no tuning on test shapes; any change that is not GATr-specific goes to DiT and
   Wigner-D as well; baselines are never weakened.
 ]
+
+= Sources (GitHub, branch `gatr-ood-fix`)
+#let B = "https://github.com/optimist1938/GA-Research/blob/gatr-ood-fix/"
+#let T = "https://github.com/optimist1938/GA-Research/tree/gatr-ood-fix/"
+#let L(path) = link(B + path)[#raw(path)]
+#let D(path) = link(T + path)[#raw(path + "/")]
+Raw files for programmatic fetching: `https://raw.githubusercontent.com/optimist1938/GA-Research/gatr-ood-fix/<path>`.
+The branch moves as work continues; this report was written at commit `c8542a2` or later.
+
+#tbl(columns: (0.9fr, 1.3fr), align: (left, left),
+  table.header([*what*], [*path*]),
+  [Project rules for agents], L("CLAUDE.md"),
+  [Full investigation log: every run, config, kernel, metric], L("pose3d/reports/gatr_ood_fix.md"),
+  [High-irreps benchmark (design, DiT / Wigner-D / old GATr results)], L("pose3d/reports/high_irreps_benchmark.md"),
+  [OOD-L benchmark (baselines for F1)], L("pose3d/reports/ood_l_benchmark.md"),
+  [Per-shape evaluation files (H1, DiT, Wigner-D, old GATr)], D("pose3d/reports/high_irreps"),
+  [This report (source, PDF) and the short explainer], D("pose3d/reports/explainers"),
+  [Figures], D("pose3d/reports/figures"),
+  [GATr vector field (`GATrCloudField`, new flags)], L("pose3d/pose3d/models/gatr_denoiser.py"),
+  [Cosine-directed attention (`ScaledAttention`, scale $s$)], L("pose3d/pose3d/models/cos_attention.py"),
+  [Flow model, pose encodings (`frame`, `frame_both`)], L("pose3d/pose3d/models/clifford_flow.py"),
+  [DiT (adaLN-Zero blocks) and DiT-geobias], [#L("pose3d/pose3d/models/dit_flow.py"), #L("pose3d/pose3d/models/dit_geobias.py")],
+  [All config flags with explanations], L("pose3d/pose3d/config.py"),
+  [n-gon renderer / dataset], L("pose3d/pose3d/datasets/ngon.py"),
+  [Equivariance probe], L("pose3d/scripts/gatr_field_probe.py"),
+  [High-irreps recipes and kernel generator], [#L("pose3d/scripts/hirr_recipes.py"), #L("pose3d/scripts/make_hirr_kernel.py")],
+  [OOD-L / E1a kernel generator], L("pose3d/scripts/make_ngon_kernel.py"),
+  [Diagnostic scripts behind §5--6 (CPU)], D("pose3d/scripts/diagnostics/h1_encoder_collapse"),
+  [SYMSOL champion recipe (for the regression check)], L("pose3d/USAGE.md"),
+)
