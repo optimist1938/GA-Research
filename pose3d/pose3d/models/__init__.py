@@ -39,7 +39,8 @@ def _clifford_flow(cfg: Config, algebra) -> nn.Module:
                  scale=fl.dit_geobias_scale),
         gatr_zero_readout=fl.gatr_zero_readout,
         gatr_attention=fl.gatr_attention,
-        gatr_cos_scale=fl.gatr_cos_scale,
+        gatr_cos_scale=((fl.gatr_cos_scale_low, fl.gatr_cos_scale) if fl.gatr_cos_scale_low > 0
+                        else fl.gatr_cos_scale),   # (low, high): log-spaced start per head
         gatr_cos_max=fl.gatr_cos_max,
         gatr_harmonic_attn_lmax=fl.gatr_harmonic_attn_lmax,
         gatr_harmonic_attn_lmin=fl.gatr_harmonic_attn_lmin,

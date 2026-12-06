@@ -514,6 +514,14 @@ class FlowConfig:
     # POSE3D_SYMSOL_COS_MAX. s_h stays learnable either way.
     gatr_cos_scale: float = 30.0
     gatr_cos_max: float = 100.0
+    # Multi-scale heads (reports/gatr_ood_fix.md, section 6.6). > 0: the heads of every block start at inverse
+    # temperatures log-spaced from gatr_cos_scale_low (head 0, widest cone) to gatr_cos_scale (last head, sharpest)
+    # instead of all at gatr_cos_scale, so some heads can attend far (e.g. to the camera axis) from the start.
+    # Invariant scalars only: the field stays exactly equivariant. 0: off (every head starts at gatr_cos_scale).
+    gatr_cos_scale_low: float = 0.0
+    # Learning-rate multiplier for the attention log-temperatures (the `log_scale` parameters of cosine attention):
+    # with Adam each step moves log s by about lr, so at lr ~1e-4 s barely leaves its start value in a run. 1.0: off.
+    gatr_cos_lr_mult: float = 1.0
     # Harmonics-aware attention (models/harmonic_attention.py): L > 0 adds to every attention logit
     # sum_c sum_{l=lmin..L} w_hcl <Y_l(u(q_c)), Y_l(u(k_c))> (= P_l of the cosine between the query's and key's vector
     # directions; w_hcl > 0 learnable, start at 1); lmin 1 adds cos(theta) itself. Needs gatr_attention "dot".
