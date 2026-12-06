@@ -425,20 +425,28 @@ def final_evaluation(model, val_loader, run, cfg, raw_model=None):
     }
     macro = macro_metrics(err, cls) if cls is not None else None
     dataset = getattr(val_loader, "dataset", None)
-    if err is not None and getattr(dataset, "d_min", None) is not None and is_main():
+    world = 1
+    if is_distributed() and isinstance(dataset, torch.utils.data.Subset):
+        # DDP: the loader holds this rank's strided shard of the test set (datasets/pascal.create_dataloaders) and the
+        # joined errors come rank by rank; the roll hold-out report below needs the whole set in the dataset's order.
+        dataset, world = dataset.dataset, cfg.world_size
+    if err is not None and getattr(dataset, "d_min", None) is not None:
         # Roll hold-out (datasets/symsol_roll.py): error per d_min bin, one EQB_RESULT JSON line in the log, and the
-        # per-view errors saved next to the checkpoint.
+        # per-view errors saved next to the checkpoint. Every rank walks through this block (the roll curve's
+        # evaluations join the ranks); rank 0 prints and saves.
         import json
-        from pose3d.datasets.symsol_roll import binned_report, format_report
+        from pose3d.datasets.symsol_roll import binned_report, format_report, unshard
         if len(err) != len(dataset.d_min):
             raise RuntimeError(f"{len(err)} errors for {len(dataset.d_min)} test views: the per-view order is lost")
+        err, cls = unshard(err, world), unshard(cls, world)
         rep = binned_report(err, cls, dataset.d_min, list(dataset.shapes))
-        print("Roll hold-out: error by d_min bin (deg; ood = d_min > 20)\n" + format_report(rep), flush=True)
-        print("EQB_RESULT " + json.dumps(dict(run_name=cfg.run.run_name, seed=cfg.run.seed,
-                                               roll_max=cfg.data.symsol_roll_max, report=rep)), flush=True)
-        out_dir = Path(os.environ.get("EQB_OUT_DIR", "."))
-        np.savez_compressed(out_dir / f"eqb_{cfg.run.run_name}.npz", err=np.asarray(err), cls=np.asarray(cls),
-                            d_min=dataset.d_min, roll=dataset.roll)
+        if is_main():
+            print("Roll hold-out: error by d_min bin (deg; ood = d_min > 20)\n" + format_report(rep), flush=True)
+            print("EQB_RESULT " + json.dumps(dict(run_name=cfg.run.run_name, seed=cfg.run.seed,
+                                                   roll_max=cfg.data.symsol_roll_max, report=rep)), flush=True)
+            out_dir = Path(os.environ.get("EQB_OUT_DIR", "."))
+            np.savez_compressed(out_dir / f"eqb_{cfg.run.run_name}.npz", err=np.asarray(err), cls=np.asarray(cls),
+                                d_min=dataset.d_min, roll=dataset.roll)
         for key in ("all/ood", "all/0-5", "all/all"):
             if key in rep:
                 metrics[f"eqb_{key.replace('/', '_')}_median"] = rep[key]["median"]
@@ -449,17 +457,20 @@ def final_evaluation(model, val_loader, run, cfg, raw_model=None):
             idx = roll_curve_indices(dataset, per_shape=int(os.environ.get("EQB_ROLL_CURVE_VIEWS", "100")))
             cls_idx = np.asarray(cls)[idx]
             curve = {}
+            mine = idx[cfg.rank::world] if world > 1 else idx    # DDP: this rank's strided shard of the curve views
             for alpha in ROLL_CURVE_ANGLES:
-                loader = torch.utils.data.DataLoader(RolledViews(dataset, idx, alpha), batch_size=val_loader.batch_size,
+                loader = torch.utils.data.DataLoader(RolledViews(dataset, mine, alpha), batch_size=val_loader.batch_size,
                                                      shuffle=False, num_workers=0)
-                e = np.asarray(calculate_evaluation_metrics(model, loader, cfg, n_samples=n_samples))
+                e = unshard(calculate_evaluation_metrics(model, loader, cfg, n_samples=n_samples), world)
                 curve[alpha] = {name: float(np.median(e[cls_idx == c])) for c, name in enumerate(dataset.shapes)}
                 curve[alpha]["all"] = float(np.median(e))
-                print(f"roll curve alpha {alpha:3d}: " + " ".join(f"{k} {v:.2f}" for k, v in curve[alpha].items()),
-                      flush=True)
-            print("EQB_ROLL_CURVE " + json.dumps(dict(run_name=cfg.run.run_name, seed=cfg.run.seed,
-                                                       roll_max=cfg.data.symsol_roll_max, n_views=len(idx),
-                                                       curve=curve)), flush=True)
+                if is_main():
+                    print(f"roll curve alpha {alpha:3d}: " + " ".join(f"{k} {v:.2f}" for k, v in curve[alpha].items()),
+                          flush=True)
+            if is_main():
+                print("EQB_ROLL_CURVE " + json.dumps(dict(run_name=cfg.run.run_name, seed=cfg.run.seed,
+                                                           roll_max=cfg.data.symsol_roll_max, n_views=len(idx),
+                                                           curve=curve)), flush=True)
     if macro is not None:
         # Macro (class-averaged) counterparts of the pooled numbers above; the median is the
         # published Pascal3D+ metric (mean of per-class medians), see per_class_median.

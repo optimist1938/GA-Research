@@ -130,6 +130,19 @@ def format_report(rep: dict) -> str:
 ROLL_CURVE_ANGLES = tuple(range(0, 360, 15))
 
 
+def unshard(arr, world: int):
+    """Per-view array joined over `world` DDP ranks (rank r scored views r, r + world, ...; the ranks' parts are
+    concatenated in rank order, engine/distributed.gather_errors) -> the same array in the dataset's order.
+    world = 1 (no DDP) returns it unchanged."""
+    arr = np.asarray(arr)
+    if world <= 1:
+        return arr
+    order = np.concatenate([np.arange(r, len(arr), world) for r in range(world)])
+    out = np.empty_like(arr)
+    out[order] = arr
+    return out
+
+
 class RolledViews(torch.utils.data.Dataset):
     """Views `indices` of a test Symsol dataset, rolled by `alpha` degrees (image and every equivalent label)."""
 
