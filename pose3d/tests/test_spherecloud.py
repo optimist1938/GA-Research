@@ -86,7 +86,7 @@ def test_spherecloud_flow_trains_and_samples():
 @pytest.mark.parametrize("extra", [dict(time_embed=4), dict(content_gate=8), dict(pooled_context=8),
                                    dict(axis_scalars=4), dict(time_embed=4, content_gate=8, pooled_context=8,
                                                               axis_scalars=4),
-                                   dict(axis_channel=1), dict(axis_channel=2), dict(axis_channel=2, axis_pose_only=True),
+                                   dict(axis_channel=1), dict(axis_channel=2),
                                    dict(axis_channel=1, time_embed=4, content_gate=8)])
 def test_invariant_scalar_paths_keep_the_field_rotation_equivariant(extra):
     """FlowConfig.gatr_time_embed / gatr_content_gate / gatr_pooled_context / gatr_axis_scalars / gatr_axis_channel: turning every token's

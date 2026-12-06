@@ -1,17 +1,4 @@
-"""Harness: the real hirr-recipe models on CPU with the local ngon_bottom renders.
-
-CPU scripts behind section 6.9 of pose3d/reports/gatr_ood_fix.md (run from pose3d/ with PYTHONPATH=.; like the sibling
-h1_encoder_collapse/ they were run in a session scratchpad and keep its absolute paths: the local copy of the ngon_bottom
-renders, the downloaded checkpoints H1 / F1 / DiT s120 / S2 / S4, and the token caches written by cache.py):
-  diag1.py    encoder-collapse numbers of one checkpoint (image-dependent share, content ablations, swap test, R^2 of the
-              content against the angle to the camera axis, the content gate).
-  kappa.py    effective angular gain of the pose token's attention (logit regressed on the token direction), per head.
-  cache.py    condition tokens of a frozen encoder for 240 train / 60 test views per shape.
-  kread.py    kernel read-out analysis on cached tokens: what one linear read-out shared by all orders can recover of the
-              turn through an attention kernel of gain kappa.
-  ftrain.py   vector field alone trained on cached tokens (no ResNet in the loop).
-  gradenc.py  gradient reaching the image encoder, GATr vs DiT, at initialisation and in the trained checkpoints.
-"""
+"""Harness: the real hirr-recipe models on CPU with the local ngon_bottom renders."""
 import math, sys, time, numpy as np, torch
 sys.path.insert(0, "scripts")
 import hirr_recipes
@@ -57,6 +44,7 @@ CKPT = {"h1": ("gatr_cos", ["--pin_pose_encoding", "frame_both"], "h1/hirr_botto
         "s2": ("gatr_cos", ["--pin_pose_encoding", "frame_both", "--gatr_axis_channel", "2", "--gatr_content_gate"], "../out/s2/s2_cosboth_axch2_gate_t4x2_s0.final.pth"),
         "s4": ("gatr_cos", ["--pin_pose_encoding", "frame_both", "--gatr_content_gate", "--gatr_time_embed", "8", "--gatr_pooled_context"], "../out/s4/s4_cosboth_gate_time8_pooled_t4x2_s0.final.pth"),
         "h1v": ("gatr_cos", ["--pin_pose_encoding", "frame_both", "--gatr_attention", "cosvec"], "h1/hirr_bottom_gatr_cosboth_s0.final.pth"),
+        "s3": ("gatr_cos", ["--pin_pose_encoding", "frame_both", "--gatr_axis_scalars", "1"], "../out/s3/s3_DIAG_cosboth_axisscalars1_t4x2_s0.final.pth"),
         "dit": ("dit_s120", [], "dit120/hirr_bottom_dit_s120_s0.pth")}
 
 def load_ckpt(name, extra=()):
