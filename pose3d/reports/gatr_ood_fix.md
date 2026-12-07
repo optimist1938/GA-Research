@@ -576,11 +576,19 @@ medians within 10 % of 90/n.
 |---|---|---|---|---|---|---|---|
 | A1 GATr, s0 = 30 | 22.52 | 14.98 | 10.10 | 7.74 | 0.00 / 0.00 / -0.01 / -0.02 | 3.14 / 2.36 / 2.33 | collapsed |
 | C2 DiT, s = 30 | 21.73 | 14.92 | 10.15 | 7.76 | 0.02 / -0.01 / -0.01 / -0.03 | 2.79 / 2.35 / 2.33 | collapsed |
+| A2 GATr, s0 = 120 | 22.43 | 14.95 | 10.02 | 7.68 | 0.00 / 0.00 / -0.01 / -0.02 | 3.15 / 2.36 / 2.33 | collapsed |
 | C0 DiT, s = 120 (6.8, cosine) | 0.68 | 0.66 | 0.53 | 0.66 | 0.97 / 0.97 / 0.89 / 0.79 | 2.77 / 2.18 / 2.06 | solves |
 
 Both models collapse at s = 30, so this cell is a tie and says nothing about GATr against DiT: the matched DiT also needs
 the sharper s = 120 on orders up to 13 (C0). At s = 120 DiT solves and every GATr variant tried so far collapses (6.7-6.9,
-cosine schedule). The deciding run is A2 (GATr s0 = 120, step schedule), queued since 19:21 UTC. On SYMSOL I the
+cosine schedule). A2 (GATr s0 = 120, step schedule; queued about 5 h, then ran 00:06-03:20 UTC on account11) also collapses: its
+validation median never leaves 13.5-15.4 deg over the 10 epochs.
+
+Stage A verdict, by the rule declared in `universal_gatr_plan.md` before launch: A1 and A2 both collapse and T1
+collapsed, so no fair GATr configuration is known that solves this cell within the 10-epoch protocol. The plan stops
+spending on single changes here. Its declared next step is one protocol change applied to both models alike (a longer
+schedule for the GATr and DiT pair), run as a separate, declared experiment. The SYMSOL I B1 pair supports trying it:
+there GATr leaves the plateau about 5 epochs later than DiT and its icosahedron error is still falling at the end. On SYMSOL I the
 sibling session's B1 pair at s = 30 (`pose3d/reports/universal_matrix_3d.md` 4.3 on branch `gatr-universal-matrix`) gives GATr 1.43 deg overall against DiT 1.35,
 with GATr ahead on tet and cube and behind on icosa (11.62 against 4.44). Single seed for every run here.
 
