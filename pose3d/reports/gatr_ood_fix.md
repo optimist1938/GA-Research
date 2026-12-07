@@ -581,7 +581,7 @@ medians within 10 % of 90/n.
 Both models collapse at s = 30, so this cell is a tie and says nothing about GATr against DiT: the matched DiT also needs
 the sharper s = 120 on orders up to 13 (C0). At s = 120 DiT solves and every GATr variant tried so far collapses (6.7-6.9,
 cosine schedule). The deciding run is A2 (GATr s0 = 120, step schedule), queued since 19:21 UTC. On SYMSOL I the
-sibling session's B1 pair at s = 30 (report `universal_matrix_3d`, 4.3) gives GATr 1.43 deg overall against DiT 1.35,
+sibling session's B1 pair at s = 30 (`pose3d/reports/universal_matrix_3d.md` 4.3 on branch `gatr-universal-matrix`) gives GATr 1.43 deg overall against DiT 1.35,
 with GATr ahead on tet and cube and behind on icosa (11.62 against 4.44). Single seed for every run here.
 
 ## 7. Independent fairness audit
