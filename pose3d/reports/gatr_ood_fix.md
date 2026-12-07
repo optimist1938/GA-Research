@@ -564,6 +564,26 @@ T1 rules out the low effective gain of `cosdir` as the cause on its own: with th
 as the DiT control C0, which leaves the plateau in epoch 4 and reaches 0.5-0.7 deg) GATr is still at the guessing level
 after 5 epochs. A3 (A1 + `cosvec`) is therefore not launched. Single seed.
 
+### 6.10 Stage A of the universal plan: A1 and its DiT twin C2 (2xT4, commit `d4ae340e47`, seed 0)
+
+Stage A (`universal_gatr_plan.md`): the Nov 15 GATr-cos field (the run that solved SYMSOL I), with `frame_both`, a
+10-epoch step schedule (learning rate times 0.1 at epoch 8) and the dev protocol of 6.6. A1 starts the attention inverse
+temperature at s = 30 (learnable, cap 100); C2 is the matched small DiT-geobias (0.097 M) at s = 30 with the same
+schedule, data and seed. Rule: SOLVES = pooled dev median below 2 deg and A_n above 0.8 on pyr4, 6, 9; COLLAPSED =
+medians within 10 % of 90/n.
+
+| run | pyr4 | pyr6 | pyr9 | pyr12 | A_n (pyr4 / 6 / 9 / 12) | train loss, epochs 1 / 5 / 10 | verdict |
+|---|---|---|---|---|---|---|---|
+| A1 GATr, s0 = 30 | 22.52 | 14.98 | 10.10 | 7.74 | 0.00 / 0.00 / -0.01 / -0.02 | 3.14 / 2.36 / 2.33 | collapsed |
+| C2 DiT, s = 30 | 21.73 | 14.92 | 10.15 | 7.76 | 0.02 / -0.01 / -0.01 / -0.03 | 2.79 / 2.35 / 2.33 | collapsed |
+| C0 DiT, s = 120 (6.8, cosine) | 0.68 | 0.66 | 0.53 | 0.66 | 0.97 / 0.97 / 0.89 / 0.79 | 2.77 / 2.18 / 2.06 | solves |
+
+Both models collapse at s = 30, so this cell is a tie and says nothing about GATr against DiT: the matched DiT also needs
+the sharper s = 120 on orders up to 13 (C0). At s = 120 DiT solves and every GATr variant tried so far collapses (6.7-6.9,
+cosine schedule). The deciding run is A2 (GATr s0 = 120, step schedule), queued since 19:21 UTC. On SYMSOL I the
+sibling session's B1 pair at s = 30 (report `universal_matrix_3d`, 4.3) gives GATr 1.43 deg overall against DiT 1.35,
+with GATr ahead on tet and cube and behind on icosa (11.62 against 4.44). Single seed for every run here.
+
 ## 7. Independent fairness audit
 
 (not started)
